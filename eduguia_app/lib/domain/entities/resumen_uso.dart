@@ -1,33 +1,44 @@
+import 'dart:math' as math;
+
 import 'suscripcion.dart';
 
+/// Resumen que devuelve `GET /resumen`: plan y cupo de análisis de hoy.
+/// Es la fuente de verdad del contador que muestra la app.
 class ResumenUso {
   const ResumenUso({
     required this.nombrePadre,
     required this.plan,
-    required this.consultasUsadas,
-    required this.consultasRestantes,
-    required this.totalTareas,
-    required this.tareasCompletadas,
-    required this.cantidadHijos,
+    required this.usadosHoy,
+    required this.limiteDiario,
+    required this.restantes,
+    this.reiniciaEn,
+    this.totalGuias = 0,
   });
 
   final String nombrePadre;
   final TipoPlan plan;
-  final int consultasUsadas;
-  final int? consultasRestantes;
-  final int totalTareas;
-  final int tareasCompletadas;
-  final int cantidadHijos;
+  final int usadosHoy;
+  final int limiteDiario;
+  final int restantes;
+  final DateTime? reiniciaEn;
+  final int totalGuias;
+
+  bool get esPremium => plan == TipoPlan.premium;
 
   factory ResumenUso.fromJson(Map<String, dynamic> json) {
+    final plan = TipoPlan.fromValue(json['plan'] as String?);
+    final limite = (json['limiteDiario'] as num?)?.toInt() ??
+        Suscripcion.limiteDiarioDe(plan);
+    final usados = (json['usadosHoy'] as num?)?.toInt() ?? 0;
     return ResumenUso(
       nombrePadre: json['nombrePadre'] as String? ?? '',
-      plan: TipoPlan.fromValue(json['plan'] as String?),
-      consultasUsadas: (json['consultasUsadas'] as num?)?.toInt() ?? 0,
-      consultasRestantes: (json['consultasRestantes'] as num?)?.toInt(),
-      totalTareas: (json['totalTareas'] as num?)?.toInt() ?? 0,
-      tareasCompletadas: (json['tareasCompletadas'] as num?)?.toInt() ?? 0,
-      cantidadHijos: (json['cantidadHijos'] as num?)?.toInt() ?? 0,
+      plan: plan,
+      usadosHoy: usados,
+      limiteDiario: limite,
+      restantes: (json['restantes'] as num?)?.toInt() ??
+          math.max(0, limite - usados),
+      reiniciaEn: DateTime.tryParse(json['reiniciaEn'] as String? ?? ''),
+      totalGuias: (json['totalGuias'] as num?)?.toInt() ?? 0,
     );
   }
 }

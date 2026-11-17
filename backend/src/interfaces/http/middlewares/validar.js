@@ -2,8 +2,10 @@ import { AppError } from '../../../domain/errors.js';
 
 /**
  * Valida y normaliza una parte de la petición con un esquema Zod.
+ * El mensaje principal es el del primer problema encontrado, para que la app
+ * pueda mostrarlo tal cual al papá.
  *
- * @param {import('zod').ZodTypeAny} schema
+ * @param {import('zod').ZodType} schema
  * @param {'body'|'query'|'params'} origen
  */
 export function validar(schema, origen = 'body') {
@@ -16,7 +18,7 @@ export function validar(schema, origen = 'body') {
         mensaje: issue.message,
       }));
       return next(
-        new AppError('La solicitud contiene datos inválidos.', {
+        new AppError(details[0]?.mensaje ?? 'Revisa los datos que escribiste.', {
           status: 422,
           code: 'DATOS_INVALIDOS',
           details,
@@ -24,7 +26,12 @@ export function validar(schema, origen = 'body') {
       );
     }
 
-    req[origen] = resultado.data;
+    if (origen === 'body') {
+      req.body = resultado.data;
+    } else {
+      // En Express 5 `req.query` es de solo lectura; se guarda aparte.
+      req.validado = { ...(req.validado ?? {}), [origen]: resultado.data };
+    }
     return next();
   };
 }

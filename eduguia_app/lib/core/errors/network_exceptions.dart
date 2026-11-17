@@ -16,14 +16,29 @@ class TimeoutException extends DomainException {
   ]);
 }
 
-/// El servidor Node.js respondió con un error o con datos inválidos.
+/// El servidor respondió con un error de negocio o con datos inválidos.
+///
+/// [code] es el código del contrato (`LIMITE_DIARIO`, `PREMIUM_REQUERIDO`,
+/// `IA_TIMEOUT`, ...) y [details] la información adicional que lo acompaña.
 class ServerException extends DomainException {
-  const ServerException(super.message, {this.code, this.statusCode});
+  const ServerException(
+    super.message, {
+    this.code,
+    this.statusCode,
+    this.details,
+  });
 
   final String? code;
   final int? statusCode;
+  final Object? details;
 
-  bool get esNoAutorizado => statusCode == 401;
+  bool get esNoAutorizado => statusCode == 401 || code == 'NO_AUTORIZADO';
+
+  bool get esLimiteDiario => code == 'LIMITE_DIARIO';
+
+  bool get esPremiumRequerido => code == 'PREMIUM_REQUERIDO';
+
+  bool get esTimeoutIA => code == 'IA_TIMEOUT';
 
   @override
   String toString() => message;

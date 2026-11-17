@@ -7,6 +7,9 @@ const envSchema = z.object({
     .default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   CORS_ORIGIN: z.string().default('*'),
+  // Detrás de un proxy o balanceador (HTTPS en producción) indica cuántos
+  // saltos son de confianza, por ejemplo "1". Vacío = sin proxy.
+  TRUST_PROXY: z.string().optional().default(''),
   MONGODB_URI: z.string().min(1, 'MONGODB_URI es obligatorio.'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres.'),
   JWT_EXPIRES_IN: z.string().default('30d'),

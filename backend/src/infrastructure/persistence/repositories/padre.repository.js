@@ -1,12 +1,27 @@
+import { AppError } from '../../../domain/errors.js';
 import { PadreModel } from '../mongoose/models/padre.model.js';
+
+const OBJECT_ID = /^[a-f0-9]{24}$/i;
+const ERROR_DUPLICADO = 11000;
 
 export function crearPadreRepository() {
   return {
-    crear(datos) {
-      return PadreModel.create(datos);
+    async crear(datos) {
+      try {
+        return await PadreModel.create(datos);
+      } catch (error) {
+        if (error?.code === ERROR_DUPLICADO) {
+          throw new AppError(
+            'Ya existe una cuenta con ese correo. Inicia sesión o usa otro correo.',
+            { status: 409, code: 'CORREO_DUPLICADO' },
+          );
+        }
+        throw error;
+      }
     },
 
-    buscarPorId(padreId) {
+    async buscarPorId(padreId) {
+      if (!OBJECT_ID.test(String(padreId))) return null;
       return PadreModel.findById(padreId);
     },
 
@@ -24,7 +39,7 @@ export function crearPadreRepository() {
       return PadreModel.findOne({ revenueCatAppUserId: appUserId });
     },
 
-    async actualizarPlan(padreId, plan) {
+    actualizarPlan(padreId, plan) {
       return PadreModel.findByIdAndUpdate(
         padreId,
         { $set: { plan } },
@@ -32,7 +47,7 @@ export function crearPadreRepository() {
       );
     },
 
-    async vincularRevenueCat(padreId, appUserId) {
+    vincularRevenueCat(padreId, appUserId) {
       return PadreModel.findByIdAndUpdate(
         padreId,
         { $set: { revenueCatAppUserId: appUserId } },

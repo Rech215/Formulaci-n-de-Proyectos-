@@ -18,6 +18,7 @@ async function iniciar() {
     corsOrigin: env.CORS_ORIGIN,
     maxImageMb: env.MAX_IMAGE_MB,
     webhookSecret: env.REVENUECAT_WEBHOOK_SECRET,
+    trustProxy: env.TRUST_PROXY,
   });
 
   servidor = app.listen(env.PORT, () => {

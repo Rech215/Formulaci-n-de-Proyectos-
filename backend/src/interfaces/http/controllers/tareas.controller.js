@@ -4,7 +4,6 @@ import { AppError, NoEncontradoError } from '../../../domain/errors.js';
 export function crearTareasController({
   tareaService,
   suscripcionService,
-  hijoRepository,
   consultaRepository,
 }) {
   return {
@@ -13,29 +12,15 @@ export function crearTareasController({
 
       try {
         if (!imagen) {
-          throw new AppError('La imagen de la tarea es obligatoria.', {
+          throw new AppError('Necesitamos la foto de la tarea para analizarla.', {
             status: 422,
             code: 'IMAGEN_REQUERIDA',
           });
         }
 
-        const { nombreHijo, materiaSugerida } = req.body;
-        const hijo = await hijoRepository.buscarPorNombre(
-          req.padre._id,
-          nombreHijo,
-        );
-
-        if (!hijo) {
-          throw new NoEncontradoError(
-            `No encontramos a "${nombreHijo}" en tu cuenta. `
-            + 'Agrégalo como hijo antes de analizar la tarea.',
-          );
-        }
-
         const consulta = await tareaService.analizar({
           padre: req.padre,
-          hijo,
-          materiaSugerida,
+          gradoEscolar: req.body?.gradoEscolar ?? null,
           imagen,
           mimeType: req.file.mimetype,
         });
@@ -53,8 +38,9 @@ export function crearTareasController({
       }
     },
 
+    /** Historial (solo Premium; la ruta exige el plan antes de llegar aquí). */
     async listar(req, res) {
-      const limite = Math.min(Number(req.query.limite) || 50, 100);
+      const limite = Math.min(Math.max(Number(req.query.limite) || 50, 1), 100);
       const salto = Math.max(Number(req.query.salto) || 0, 0);
 
       const consultas = await consultaRepository.listarPorPadre(
@@ -62,9 +48,7 @@ export function crearTareasController({
         { limite, salto },
       );
 
-      return res.json({
-        tareas: consultas.map(serializarConsulta),
-      });
+      return res.json({ tareas: consultas.map(serializarConsulta) });
     },
 
     async obtener(req, res) {
@@ -74,25 +58,15 @@ export function crearTareasController({
       );
 
       if (!consulta) {
-        throw new NoEncontradoError('No encontramos esa tarea en tu historial.');
+        throw new NoEncontradoError('No encontramos esa guía en tu historial.');
       }
 
       return res.json({ tarea: serializarConsulta(consulta) });
     },
 
     async resumen(req, res) {
-      const [totalTareas, tareasCompletadas, cantidadHijos] = await Promise.all([
-        consultaRepository.contarPorPadre(req.padre._id),
-        consultaRepository.contarCompletadas(req.padre._id),
-        hijoRepository.contarPorPadre(req.padre._id),
-      ]);
-
-      const resumen = await suscripcionService.resumen(req.padre, {
-        totalTareas,
-        tareasCompletadas,
-        cantidadHijos,
-      });
-
+      const totalGuias = await consultaRepository.contarPorPadre(req.padre._id);
+      const resumen = await suscripcionService.resumen(req.padre, { totalGuias });
       return res.json({ resumen });
     },
   };

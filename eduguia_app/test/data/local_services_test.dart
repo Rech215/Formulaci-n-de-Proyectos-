@@ -10,15 +10,12 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  group('HistorialService', () {
-    Tarea crearTarea(String id, DateTime fecha) {
+  group('HistorialService (caché local del historial)', () {
+    Tarea crearTarea(String id, DateTime fecha, {String materia = 'Matemáticas'}) {
       return Tarea(
         id: id,
-        padreId: 'padre-1',
-        imagenUrl: 'file:///tmp/$id.jpg',
-        nombreHijo: 'Mateo',
-        estado: EstadoTarea.completada,
-        materia: 'Matemáticas',
+        gradoEscolar: '4',
+        materia: materia,
         temaDetectado: 'Fracciones',
         metodoSep: 'Dividir el entero en partes iguales.',
         preguntasGuia: const <String>['¿Qué fracción representa?'],
@@ -28,11 +25,8 @@ void main() {
 
     test('guarda, ordena por fecha y elimina entradas', () async {
       final servicio = HistorialService();
-      final vieja = crearTarea('vieja', DateTime(2026, 1, 1));
-      final nueva = crearTarea('nueva', DateTime(2026, 2, 1));
-
-      await servicio.guardar('padre-1', vieja);
-      await servicio.guardar('padre-1', nueva);
+      await servicio.guardar('padre-1', crearTarea('vieja', DateTime(2026, 1, 1)));
+      await servicio.guardar('padre-1', crearTarea('nueva', DateTime(2026, 2, 1)));
 
       final tareas = await servicio.obtener('padre-1');
       expect(tareas.map((tarea) => tarea.id), <String>['nueva', 'vieja']);
@@ -44,6 +38,30 @@ void main() {
       expect(await servicio.obtener('padre-1'), isEmpty);
     });
 
+    test('reemplaza la copia local con la lista del servidor', () async {
+      final servicio = HistorialService();
+      await servicio.guardar('padre-1', crearTarea('local', DateTime(2026, 1, 1)));
+
+      await servicio.reemplazar('padre-1', <Tarea>[
+        crearTarea('srv-1', DateTime(2026, 3, 1)),
+        crearTarea('srv-2', DateTime(2026, 3, 2)),
+      ]);
+
+      final tareas = await servicio.obtener('padre-1');
+      expect(tareas.map((tarea) => tarea.id), <String>['srv-2', 'srv-1']);
+    });
+
+    test('nunca guarda una foto ni su ruta', () async {
+      final servicio = HistorialService();
+      await servicio.guardar('padre-1', crearTarea('t1', DateTime(2026, 1, 1)));
+
+      final prefs = await SharedPreferences.getInstance();
+      final crudo = prefs.getString('eduguia_historial_padre-1')!;
+      expect(crudo.contains('imagen'), isFalse);
+      expect(crudo.contains('.jpg'), isFalse);
+      expect(crudo.contains('nombreHijo'), isFalse);
+    });
+
     test('ignora JSON corrupto y reemplaza por identificador', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'eduguia_historial_padre-1': 'no-es-json',
@@ -53,13 +71,15 @@ void main() {
       expect(await servicio.obtener('padre-1'), isEmpty);
 
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final tarea = crearTarea('tarea-1', DateTime(2026, 3, 1));
-      await servicio.guardar('padre-1', tarea);
-      await servicio.guardar('padre-1', tarea.copyWith(materia: 'Español'));
+      await servicio.guardar('padre-1', crearTarea('tarea-1', DateTime(2026, 3, 1)));
+      await servicio.guardar(
+        'padre-1',
+        crearTarea('tarea-1', DateTime(2026, 3, 1), materia: 'Razonamiento lógico'),
+      );
 
       final tareas = await servicio.obtener('padre-1');
       expect(tareas.single.id, 'tarea-1');
-      expect(tareas.single.materia, 'Español');
+      expect(tareas.single.materia, 'Razonamiento lógico');
     });
   });
 }

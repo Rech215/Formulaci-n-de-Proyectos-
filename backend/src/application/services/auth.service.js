@@ -1,19 +1,20 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import {
-  AppError,
-  NoAutorizadoError,
-} from '../../domain/errors.js';
-import { normalizarNombreHijo } from '../../infrastructure/persistence/repositories/hijo.repository.js';
+
+import { AppError, NoAutorizadoError } from '../../domain/errors.js';
 
 const COSTO_BCRYPT = 12;
 
+/**
+ * Registro e inicio de sesión del papá o tutor. La cuenta guarda solo su
+ * nombre, correo y contraseña cifrada; nunca datos del niño.
+ */
 export function crearAuthService({
   padreRepository,
-  hijoRepository,
   suscripcionRepository,
   jwtSecret,
   jwtExpiresIn,
+  costoBcrypt = COSTO_BCRYPT,
 }) {
   function firmarToken(padre) {
     return jwt.sign(
@@ -24,28 +25,16 @@ export function crearAuthService({
   }
 
   return {
-    async registrar({ nombre, correo, password, hijos = [] }) {
+    async registrar({ nombre, correo, password }) {
       const existente = await padreRepository.buscarPorCorreo(correo);
       if (existente) {
-        throw new AppError('Ya existe una cuenta con ese correo.', {
-          status: 409,
-          code: 'CORREO_DUPLICADO',
-        });
+        throw new AppError(
+          'Ya existe una cuenta con ese correo. Inicia sesión o usa otro correo.',
+          { status: 409, code: 'CORREO_DUPLICADO' },
+        );
       }
 
-      const nombres = new Set();
-      for (const hijo of hijos) {
-        const normalizado = normalizarNombreHijo(hijo.nombre);
-        if (nombres.has(normalizado)) {
-          throw new AppError(
-            `El hijo "${hijo.nombre}" está repetido en la solicitud.`,
-            { code: 'HIJO_DUPLICADO' },
-          );
-        }
-        nombres.add(normalizado);
-      }
-
-      const passwordHash = await bcrypt.hash(password, COSTO_BCRYPT);
+      const passwordHash = await bcrypt.hash(password, costoBcrypt);
       const padre = await padreRepository.crear({
         nombre,
         correo,
@@ -56,58 +45,35 @@ export function crearAuthService({
 
       try {
         await suscripcionRepository.obtenerOCrear(padre._id);
-
-        for (const hijo of hijos) {
-          await hijoRepository.crear({
-            padreId: padre._id,
-            nombre: hijo.nombre,
-            edad: hijo.edad,
-            gradoEscolar: hijo.gradoEscolar,
-          });
-        }
       } catch (error) {
         await Promise.allSettled([
-          hijoRepository.eliminarPorPadre?.(padre._id),
           suscripcionRepository.eliminarPorPadre?.(padre._id),
           padreRepository.eliminarPorId?.(padre._id),
         ]);
         throw error;
       }
 
-      const hijosCreados = await hijoRepository.listarPorPadre(padre._id);
-
-      return {
-        token: firmarToken(padre),
-        padre,
-        hijos: hijosCreados,
-      };
+      return { token: firmarToken(padre), padre };
     },
 
     async iniciarSesion({ correo, password }) {
       const padre = await padreRepository.buscarPorCorreoConPassword(correo);
-      if (!padre) {
-        throw new NoAutorizadoError('Correo o contraseña incorrectos.');
-      }
+      const coincide = padre
+        ? await bcrypt.compare(password, padre.passwordHash)
+        : false;
 
-      const coincide = await bcrypt.compare(password, padre.passwordHash);
       if (!coincide) {
-        throw new NoAutorizadoError('Correo o contraseña incorrectos.');
+        throw new NoAutorizadoError('El correo o la contraseña no son correctos.');
       }
 
-      const hijos = await hijoRepository.listarPorPadre(padre._id);
-
-      return {
-        token: firmarToken(padre),
-        padre,
-        hijos,
-      };
+      return { token: firmarToken(padre), padre };
     },
 
     verificarToken(token) {
       try {
         return jwt.verify(token, jwtSecret);
       } catch {
-        throw new NoAutorizadoError('Token inválido o expirado.');
+        throw new NoAutorizadoError('Tu sesión expiró. Vuelve a iniciar sesión.');
       }
     },
   };

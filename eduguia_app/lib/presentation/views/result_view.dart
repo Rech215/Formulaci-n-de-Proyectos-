@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -98,7 +96,7 @@ class ResultView extends StatelessWidget {
                         ),
                         const Spacer(),
                         Text(
-                          tarea.nombreHijo,
+                          tarea.gradoTexto ?? '',
                           style: const TextStyle(
                             color: AppColors.slate500,
                             fontSize: 12,
@@ -169,19 +167,6 @@ class ResultView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (_existeImagen(tarea.imagenUrl)) ...<Widget>[
-                      const SizedBox(height: 12),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(18),
-                        child: Image.file(
-                          File(tarea.imagenUrl),
-                          height: 190,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                        ),
-                      ),
-                    ],
                     const SizedBox(height: 12),
                     _Seccion(
                       icono: Icons.school_outlined,
@@ -377,14 +362,6 @@ class ResultView extends StatelessWidget {
     );
   }
 
-  static bool _existeImagen(String ruta) {
-    if (ruta.trim().isEmpty) return false;
-    try {
-      return File(ruta).existsSync();
-    } catch (_) {
-      return false;
-    }
-  }
 }
 
 class _Seccion extends StatelessWidget {

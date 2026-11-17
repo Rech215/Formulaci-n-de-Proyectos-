@@ -5,11 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/entities/tarea.dart';
 import '../../domain/repositories/historial_repository.dart';
 
-/// Historial local de tareas serializado como JSON en `shared_preferences`.
+/// Caché local del historial de guías en `shared_preferences`.
 ///
-/// Guarda únicamente el resultado pedagógico (materia, tema, método y
-/// preguntas guía); nunca la fotografía. El historial es temporal y está
-/// pensado para migrarse a Hive o SQLite más adelante.
+/// Guarda únicamente el resultado pedagógico; nunca la fotografía ni su ruta.
+/// La fuente de verdad es el servidor (solo Premium).
 class HistorialService implements HistorialRepository {
   static const String _prefijo = 'eduguia_historial_';
   static const int _maximoEntradas = 100;
@@ -71,6 +70,16 @@ class HistorialService implements HistorialRepository {
         .toList(growable: false);
 
     await prefs.setString(_clave(padreId), jsonEncode(actuales));
+  }
+
+  @override
+  Future<void> reemplazar(String padreId, List<Tarea> tareas) async {
+    final prefs = await SharedPreferences.getInstance();
+    final serializadas = tareas
+        .take(_maximoEntradas)
+        .map((item) => item.toJson())
+        .toList(growable: false);
+    await prefs.setString(_clave(padreId), jsonEncode(serializadas));
   }
 
   @override

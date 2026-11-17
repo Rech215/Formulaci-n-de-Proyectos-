@@ -3,12 +3,11 @@ import mongoose from 'mongoose';
 const { Schema, model } = mongoose;
 
 /**
- * Registro de una consulta pedagógica.
+ * Registro de una guía pedagógica.
  *
  * PRIVACIDAD: aquí NO se guarda la fotografía, ni el buffer, ni una URL de
- * imagen, ni el nombre del menor como dato obligatorio. Solo se persiste el
- * resultado pedagógico y metadatos mínimos para el historial y el límite del
- * plan gratuito.
+ * imagen, ni datos del niño (nombre, edad). Solo el resultado pedagógico, el
+ * grado que el papá eligió (opcional) y metadatos mínimos.
  */
 const ConsultaSchema = new Schema(
   {
@@ -18,29 +17,10 @@ const ConsultaSchema = new Schema(
       required: true,
       index: true,
     },
-    hijoId: {
-      type: Schema.Types.ObjectId,
-      ref: 'Hijo',
-      default: null,
-      index: true,
-    },
-    nombreHijo: {
-      type: String,
-      trim: true,
-      maxlength: 80,
-      default: '',
-    },
     gradoEscolar: {
       type: String,
-      trim: true,
-      maxlength: 80,
+      enum: ['', '1', '2', '3', '4', '5', '6'],
       default: '',
-    },
-    edadHijo: {
-      type: Number,
-      min: 3,
-      max: 18,
-      default: null,
     },
     materia: {
       type: String,
@@ -63,16 +43,11 @@ const ConsultaSchema = new Schema(
     preguntasGuia: {
       type: [String],
       required: true,
-      validate: {
-        validator: (preguntas) => preguntas.length === 3,
-        message: 'Deben registrarse exactamente 3 preguntas guía.',
-      },
     },
     estado: {
       type: String,
       enum: ['COMPLETADA', 'ERROR'],
       default: 'COMPLETADA',
-      index: true,
     },
     modeloIA: {
       type: String,
@@ -86,7 +61,6 @@ const ConsultaSchema = new Schema(
     creadoEn: {
       type: Date,
       default: Date.now,
-      index: true,
     },
   },
   { versionKey: false },

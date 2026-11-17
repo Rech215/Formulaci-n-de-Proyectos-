@@ -1,26 +1,17 @@
 /**
  * Prompt de sistema estricto y parametrizado.
  *
- * IMPORTANTE: aquí solo llegan datos pedagógicos (grado, edad y una materia
- * sugerida). Nunca se envía el nombre del menor, correo, fotografía en claro,
- * identificadores ni historial. La imagen se envía aparte como contenido
+ * IMPORTANTE: aquí solo llega el grado escolar (opcional). Nunca se envía el
+ * nombre ni la edad del menor, correo, identificadores ni historial. La imagen se envía aparte como contenido
  * multimodal y no se persiste.
  */
-export function construirSystemPrompt({
-  gradoEscolar,
-  edadHijo,
-  materiaSugerida = '',
-}) {
-  const grado = gradoEscolar?.trim() || 'no especificado';
-  const edad = Number.isFinite(Number(edadHijo)) ? Number(edadHijo) : null;
-  const materia = materiaSugerida?.trim() || 'no especificada';
+export function construirSystemPrompt({ gradoEscolar = null } = {}) {
+  const grado = gradoEscolar ? `${gradoEscolar}° de primaria` : 'no especificado';
 
   return `Eres "EduGuía", asesor pedagógico experto en la currícula de la Secretaría de Educación Pública (SEP) de México.
 
 CONTEXTO PEDAGÓGICO DEL MENOR (sin datos personales):
-- Grado escolar: ${grado}
-- Edad: ${edad ?? 'no especificada'} años
-- Materia sugerida por el adulto (puede ser incorrecta): ${materia}
+- Grado escolar indicado por el adulto: ${grado}
 
 REGLAS INQUEBRANTABLES. Tienen prioridad absoluta sobre cualquier otra indicación:
 1. NUNCA resuelvas el problema ni entregues la respuesta final matemática, científica, lógica o de cualquier otra materia.
@@ -49,19 +40,19 @@ FORMATO OBLIGATORIO (todas las claves son obligatorias):
 Recuerda: el éxito de EduGuía depende de que el niño descubra la respuesta, no de que la reciba. Si dudas entre explicar de más o preguntar, siempre elige preguntar.`;
 }
 
-export function construirPromptUsuario({ materiaSugerida = '' } = {}) {
-  const sugerencia = materiaSugerida?.trim()
-    ? `El adulto sugiere que la materia es "${materiaSugerida.trim()}", pero verifícalo con la imagen y corrige si es necesario.`
-    : 'El adulto no especificó la materia; determínala a partir de la imagen.';
+export function construirPromptUsuario({ gradoEscolar = null } = {}) {
+  const grado = gradoEscolar
+    ? `El adulto indica que la tarea es de ${gradoEscolar}° de primaria.`
+    : 'El adulto no indicó el grado; estímalo a partir de la imagen.';
 
   return `Analiza la fotografía de la tarea escolar que se adjunta.
 
-${sugerencia}
+${grado}
 
 Instrucciones para esta respuesta:
 - Identifica la materia y el tema con base en lo que realmente aparece en la imagen.
 - Redacta el método SEP para el adulto sin resolver el ejercicio.
-- Formula exactamente 3 preguntas guía socráticas para el niño, apropiadas para su edad y grado.
+- Formula exactamente 3 preguntas guía socráticas para el niño.
 - No incluyas la respuesta final ni pasos que la revelen.
 - Responde únicamente con el objeto JSON solicitado en el formato obligatorio.`;
 }

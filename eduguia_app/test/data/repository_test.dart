@@ -1,112 +1,113 @@
-import 'package:eduguia_app/core/errors/domain_exception.dart';
+import 'package:eduguia_app/core/errors/network_exceptions.dart';
 import 'package:eduguia_app/data/repositories/in_memory_edu_guia_repository.dart';
-import 'package:eduguia_app/domain/entities/hijo.dart';
 import 'package:eduguia_app/domain/entities/suscripcion.dart';
-import 'package:eduguia_app/domain/entities/tarea.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// El repositorio en memoria (que usan los mocks) debe respetar las mismas
+/// reglas que el backend.
 void main() {
-  late InMemoryEduGuiaRepository repository;
+  late InMemoryEduGuiaRepository repo;
 
-  setUp(() {
-    repository = InMemoryEduGuiaRepository();
-  });
+  setUp(() => repo = InMemoryEduGuiaRepository());
 
-  test(
-    'registra padre con suscripción gratuita y evita correos duplicados',
-    () async {
-      final padre = await repository.registrarPadre(
-        nombre: 'Ana',
-        correo: 'ana@mail.com',
+  test('registra solo con datos del papá y evita correos duplicados', () async {
+    final padre = await repo.registrarPadre(
+      nombre: 'Laura',
+      correo: 'laura@mail.com',
+      password: 'secreto123',
+    );
+    final suscripcion = await repo.obtenerSuscripcion(padre.id);
+    expect(suscripcion.tipoPlan, TipoPlan.gratuito);
+    expect(suscripcion.limiteDiario, 2);
+
+    expect(
+      () => repo.registrarPadre(
+        nombre: 'Otra',
+        correo: 'LAURA@mail.com',
         password: 'secreto123',
-      );
-
-      final suscripcion = await repository.obtenerSuscripcion(padre.id);
-      expect(suscripcion.tipoPlan, TipoPlan.gratuito);
-      expect(suscripcion.limiteConsultas, isNull);
-
-      await expectLater(
-        repository.registrarPadre(
-            nombre: 'Otra', correo: 'ANA@mail.com', password: 'secreto123'),
-        throwsA(isA<DomainException>()),
-      );
-    },
-  );
-
-  test('registra escaneos y cuenta el uso del backend', () async {
-    final padre = await repository.registrarPadre(
-      nombre: 'Ana',
-      correo: 'ana@mail.com',
-      password: 'secreto123',
+      ),
+      throwsA(
+        isA<ServerException>().having((e) => e.code, 'code', 'CORREO_DUPLICADO'),
+      ),
     );
-
-    for (var i = 0; i < 8; i++) {
-      await repository.crearTarea(
-        padreId: padre.id,
-        imagenUrl: 'https://img/$i.jpg',
-        nombreHijo: 'Mateo',
-      );
-    }
-
-    final suscripcion = await repository.obtenerSuscripcion(padre.id);
-    expect(suscripcion.consultasUsadas, 8);
-    expect(suscripcion.consultasRestantes, isNull);
-    expect(suscripcion.puedeConsultar(), isTrue);
   });
 
-  test('flujo de análisis y resumen de uso', () async {
-    final padre = await repository.registrarPadre(
-      nombre: 'Ana',
-      correo: 'ana@mail.com',
+  test('exige contraseña de 8 caracteres y credenciales correctas', () async {
+    expect(
+      () => repo.registrarPadre(nombre: 'Ana', correo: 'ana@mail.com', password: '1234567'),
+      throwsA(isA<ServerException>()),
+    );
+
+    await repo.registrarPadre(nombre: 'Ana', correo: 'ana@mail.com', password: '12345678');
+    expect(
+      () => repo.iniciarSesion(correo: 'ana@mail.com', password: 'otra-clave'),
+      throwsA(isA<ServerException>().having((e) => e.esNoAutorizado, '401', isTrue)),
+    );
+    final padre = await repo.iniciarSesion(correo: 'ana@mail.com', password: '12345678');
+    expect(padre.correo, 'ana@mail.com');
+  });
+
+  test('gratuito: el 3er análisis del día responde LIMITE_DIARIO', () async {
+    final padre = await repo.registrarPadre(
+      nombre: 'Laura',
+      correo: 'cupo@mail.com',
       password: 'secreto123',
-      hijos: <Hijo>[
-        Hijo(nombre: 'Mateo', edad: 9, gradoEscolar: '4to Primaria'),
-      ],
     );
 
-    final tarea = await repository.crearTarea(
-      padreId: padre.id,
-      imagenUrl: 'https://img/1.jpg',
-      nombreHijo: 'Mateo',
-    );
+    await repo.analizarTarea(padreId: padre.id, imagenPath: 'a.jpg');
+    await repo.analizarTarea(padreId: padre.id, imagenPath: 'b.jpg', gradoEscolar: '2');
 
-    final analizando = await repository.iniciarAnalisisTarea(tarea.id);
-    final completada = await repository.completarAnalisisTarea(
-      analizando.id,
-      ResultadoAnalisis(
-        materia: 'Matemáticas',
-        temaDetectado: 'Fracciones',
-        metodoSep: 'Método SEP',
-        preguntasGuia: const <String>['¿Qué observas?'],
+    expect(
+      () => repo.analizarTarea(padreId: padre.id, imagenPath: 'c.jpg'),
+      throwsA(
+        isA<ServerException>()
+            .having((e) => e.esLimiteDiario, 'LIMITE_DIARIO', isTrue)
+            .having((e) => (e.details! as Map)['limite'], 'limite', 2),
       ),
     );
 
-    expect(completada.estado, EstadoTarea.completada);
-
-    final resumen = await repository.obtenerResumenUso(padre.id);
-    expect(resumen.totalTareas, 1);
-    expect(resumen.tareasCompletadas, 1);
-    expect(resumen.cantidadHijos, 1);
+    final resumen = await repo.obtenerResumenUso(padre.id);
+    expect(resumen.usadosHoy, 2);
+    expect(resumen.restantes, 0);
   });
 
-  test('upgrade a premium y cancelación', () async {
-    final padre = await repository.registrarPadre(
-      nombre: 'Ana',
-      correo: 'ana@mail.com',
+  test('premium: 10 análisis al día', () async {
+    final padre = await repo.registrarPadre(
+      nombre: 'Laura',
+      correo: 'premium@mail.com',
       password: 'secreto123',
     );
+    await repo.actualizarPlan(padre.id, TipoPlan.premium);
 
-    final premium = await repository.actualizarPlan(padre.id, TipoPlan.premium);
-    expect(premium.esPremium, isTrue);
-    expect(premium.consultasRestantes, isNull);
+    for (var i = 0; i < 10; i++) {
+      await repo.analizarTarea(padreId: padre.id, imagenPath: '$i.jpg');
+    }
+    expect(
+      () => repo.analizarTarea(padreId: padre.id, imagenPath: 'x.jpg'),
+      throwsA(isA<ServerException>().having((e) => e.esLimiteDiario, 'límite', isTrue)),
+    );
+  });
 
-    final padrePremium = await repository.obtenerPadre(padre.id);
-    expect(padrePremium.planActual, TipoPlan.premium);
+  test('el historial es solo para Premium', () async {
+    final padre = await repo.registrarPadre(
+      nombre: 'Laura',
+      correo: 'historial@mail.com',
+      password: 'secreto123',
+    );
+    await repo.analizarTarea(padreId: padre.id, imagenPath: 'a.jpg');
 
-    final cancelada = await repository.cancelarSuscripcion(padre.id);
-    expect(cancelada.estado, EstadoSuscripcion.cancelada);
+    expect(
+      () => repo.obtenerTareasPorPadre(padre.id),
+      throwsA(isA<ServerException>().having((e) => e.esPremiumRequerido, '403', isTrue)),
+    );
 
-    final padreFinal = await repository.obtenerPadre(padre.id);
-    expect(padreFinal.planActual, TipoPlan.gratuito);
+    await repo.actualizarPlan(padre.id, TipoPlan.premium);
+    expect(await repo.obtenerTareasPorPadre(padre.id), hasLength(1));
+
+    await repo.cancelarSuscripcion(padre.id);
+    expect(
+      () => repo.obtenerTareasPorPadre(padre.id),
+      throwsA(isA<ServerException>()),
+    );
   });
 }

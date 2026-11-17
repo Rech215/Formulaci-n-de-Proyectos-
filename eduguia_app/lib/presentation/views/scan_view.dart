@@ -5,14 +5,13 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/errors/network_exceptions.dart';
 import '../../core/theme/app_colors.dart';
-import '../../domain/repositories/historial_repository.dart';
 import '../../domain/services/image_editor_service.dart';
 import '../../injection.dart';
 import '../state/analysis_provider.dart';
 import '../state/session_provider.dart';
 import '../widgets/ad_interstitial.dart';
-import '../widgets/error_feedback.dart';
 import '../widgets/shimmer_loading.dart';
 
 class ScanView extends StatefulWidget {
@@ -26,26 +25,36 @@ class _ScanViewState extends State<ScanView> {
   final ImagePicker _picker = ImagePicker();
   XFile? _imagen;
   String? _errorPicker;
-  String _hijoSeleccionado = '';
   bool _isLoading = false;
 
+  /// Archivos que la cámara y el recorte dejan en la caché del teléfono.
+  /// Se borran al terminar el análisis (éxito o error), al cambiar de foto y
+  /// al salir de la pantalla: la foto del niño no se queda en el dispositivo.
+  final Set<String> _rutasTemporales = <String>{};
+
   @override
-  void initState() {
-    super.initState();
-    final padre = context.read<SessionProvider>().padre;
-    if (padre != null && padre.hijos.isNotEmpty) {
-      _hijoSeleccionado = padre.hijos.first.nombre;
+  void dispose() {
+    _borrarFotos();
+    super.dispose();
+  }
+
+  Future<void> _borrarFotos() async {
+    final rutas = _rutasTemporales.toList(growable: false);
+    _rutasTemporales.clear();
+    for (final ruta in rutas) {
+      try {
+        final archivo = File(ruta);
+        if (await archivo.exists()) await archivo.delete();
+      } catch (_) {
+        // Si el sistema ya lo borró, no hay nada que hacer.
+      }
     }
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_hijoSeleccionado.isNotEmpty) return;
-    final padre = context.read<SessionProvider>().padre;
-    if (padre != null && padre.hijos.isNotEmpty) {
-      _hijoSeleccionado = padre.hijos.first.nombre;
-    }
+  Future<void> _descartarFoto() async {
+    await _borrarFotos();
+    if (!mounted) return;
+    setState(() => _imagen = null);
   }
 
   Future<XFile?> _capturarYRecortar(ImageSource source) async {
@@ -56,10 +65,12 @@ class _ScanViewState extends State<ScanView> {
       imageQuality: 75,
     );
     if (foto == null) return null;
+    _rutasTemporales.add(foto.path);
 
     final recortada = await getIt<ImageEditorService>().recortar(
       sourcePath: foto.path,
     );
+    if (recortada != null) _rutasTemporales.add(recortada);
     return XFile(recortada ?? foto.path);
   }
 
@@ -70,6 +81,7 @@ class _ScanViewState extends State<ScanView> {
     }
 
     try {
+      await _borrarFotos();
       final foto = await _capturarYRecortar(source);
       if (foto == null || !mounted) return;
       setState(() {
@@ -111,41 +123,39 @@ class _ScanViewState extends State<ScanView> {
     setState(() => _isLoading = true);
 
     try {
-      final nombreHijo =
-          _hijoSeleccionado.trim().isEmpty ? 'Mi hijo' : _hijoSeleccionado;
-
       await analysis.analizarTarea(
         padreId: padre.id,
         imagenPath: _imagen!.path,
-        nombreHijo: nombreHijo,
       );
 
+      // La foto ya no se necesita: se borra del teléfono (éxito o error).
+      await _borrarFotos();
       if (!mounted) return;
+      setState(() => _imagen = null);
 
       if (analysis.estado == EstadoAnalisis.error) {
-        ErrorFeedback.show(context, analysis.errorExcepcion);
+        final error = analysis.errorExcepcion;
+        if (await session.manejarSesionExpirada(error ?? Object())) return;
+        if (error is ServerException && error.esLimiteDiario) {
+          // El servidor es la fuente de verdad del cupo: se sincroniza.
+          await session.recargar();
+        }
         return;
       }
 
-      final tarea = analysis.tareaActual;
-      if (tarea == null) return;
+      if (analysis.tareaActual == null) return;
 
-      if (session.esPremium) {
-        await getIt<HistorialRepository>().guardar(padre.id, tarea);
-      }
-      await session.registrarEscaneoHoy();
+      // Actualiza el cupo (y el historial si es Premium) desde el servidor.
       await session.recargar();
-
       if (!mounted) return;
-
-      if (session.errorExcepcion != null) {
-        ErrorFeedback.show(context, session.errorExcepcion);
-      }
-
       context.go('/result');
     } finally {
+      if (_imagen != null) await _borrarFotos();
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _imagen = null;
+        });
       }
     }
   }
@@ -174,6 +184,7 @@ class _ScanViewState extends State<ScanView> {
 
   void _reiniciar() {
     context.read<AnalysisProvider>().reiniciar();
+    _borrarFotos();
     setState(() {
       _imagen = null;
       _errorPicker = null;
@@ -461,8 +472,6 @@ class _ScanViewState extends State<ScanView> {
   }
 
   Widget _buildPreview(SessionProvider session) {
-    final hijos = session.padre?.hijos ?? const [];
-
     return Column(
       children: <Widget>[
         ClipRRect(
@@ -487,84 +496,12 @@ class _ScanViewState extends State<ScanView> {
             ),
           ),
         ),
-        const SizedBox(height: 14),
-        if (hijos.length > 1)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.slate200),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  '¿De quién es la tarea?',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: AppColors.slate900,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    for (final hijo in hijos)
-                      ChoiceChip(
-                        label: Text(hijo.nombre),
-                        selected: _hijoSeleccionado == hijo.nombre,
-                        onSelected: (selected) {
-                          if (selected) {
-                            setState(() => _hijoSeleccionado = hijo.nombre);
-                          }
-                        },
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          )
-        else if (hijos.isNotEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.brand50,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: <Widget>[
-                const Icon(
-                  Icons.person_outline,
-                  color: AppColors.brand600,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Tarea de ${hijos.first.nombre} · '
-                    '${hijos.first.gradoEscolar}',
-                    style: const TextStyle(
-                      color: AppColors.brand700,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         const SizedBox(height: 16),
         Row(
           children: <Widget>[
             Expanded(
               child: OutlinedButton.icon(
-                onPressed:
-                    _isLoading ? null : () => setState(() => _imagen = null),
+                onPressed: _isLoading ? null : _descartarFoto,
                 icon: const Icon(Icons.refresh, size: 18),
                 label: const Text('Cambiar'),
               ),

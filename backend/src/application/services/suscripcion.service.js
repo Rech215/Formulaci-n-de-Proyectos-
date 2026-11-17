@@ -1,66 +1,101 @@
 import {
   ESTADO_SUSCRIPCION,
-  esPlanPremium,
-  estaSuscripcionVigente,
-  limiteDelPlan,
-  periodoActual,
+  PLAN_PREMIUM,
+  diaActual,
+  limiteDiarioDelPlan,
+  planEfectivo,
+  reiniciaEn,
 } from '../../domain/suscripcion.js';
-import { AppError } from '../../domain/errors.js';
-import { serializarSuscripcion } from '../serializers.js';
+import { LimiteDiarioError, PremiumRequeridoError } from '../../domain/errors.js';
+import { serializarResumen, serializarSuscripcion } from '../serializers.js';
 
 function idDe(padre) {
-  return padre?._id?.toString() ?? padre?.id;
+  return padre?._id?.toString() ?? padre?.id ?? padre?.toString();
 }
 
+/**
+ * Plan y cupo diario. El servidor es la única fuente de verdad del límite:
+ * la app solo muestra lo que aquí se calcula.
+ *
+ * `reloj` permite fijar la hora en las pruebas.
+ */
 export function crearSuscripcionService({
   padreRepository,
   suscripcionRepository,
   usoRepository,
+  reloj = () => new Date(),
 }) {
+  async function cuotaDe(padreId) {
+    const ahora = reloj();
+    const suscripcion = await suscripcionRepository.obtenerOCrear(padreId);
+    const plan = planEfectivo(suscripcion, ahora);
+    const dia = diaActual(ahora);
+    const uso = await usoRepository.obtener({ padreId, dia });
+    const limiteDiario = limiteDiarioDelPlan(plan);
+    const usadosHoy = uso?.contador ?? 0;
+
+    return {
+      suscripcion,
+      plan,
+      dia,
+      usadosHoy,
+      limiteDiario,
+      restantes: Math.max(0, limiteDiario - usadosHoy),
+      reiniciaEn: reiniciaEn(ahora).toISOString(),
+    };
+  }
+
+  async function obtener(padreId) {
+    const cuota = await cuotaDe(padreId);
+    return serializarSuscripcion(cuota.suscripcion, cuota, padreId);
+  }
+
   return {
-    async obtener(padreId) {
-      const [suscripcion, uso] = await Promise.all([
-        suscripcionRepository.obtenerOCrear(padreId),
-        usoRepository.obtener({ padreId, periodo: periodoActual() }),
-      ]);
-      return serializarSuscripcion(suscripcion, uso, padreId);
+    cuotaDe,
+    obtener,
+
+    async planDe(padreId) {
+      const suscripcion = await suscripcionRepository.obtenerOCrear(padreId);
+      return planEfectivo(suscripcion, reloj());
     },
 
+    /**
+     * Reserva atómica de un análisis del día. Lanza LIMITE_DIARIO (429)
+     * si ya no quedan análisis. La reserva se libera si el análisis falla
+     * o si la foto queda fuera de alcance.
+     */
     async reservarConsulta(padre) {
       const padreId = idDe(padre);
+      const ahora = reloj();
       const suscripcion = await suscripcionRepository.obtenerOCrear(padreId);
+      const plan = planEfectivo(suscripcion, ahora);
+      const limite = limiteDiarioDelPlan(plan);
+      const dia = diaActual(ahora);
 
-      if (!estaSuscripcionVigente(suscripcion)) {
-        throw new AppError(
-          'Tu suscripción no está activa. Renueva tu plan para continuar.',
-          { status: 402, code: 'SUSCRIPCION_INACTIVA' },
-        );
+      const reserva = await usoRepository.reservar({ padreId, dia, limite });
+      if (!reserva.permitido) {
+        throw new LimiteDiarioError({
+          plan,
+          usadosHoy: reserva.contador,
+          limite,
+          reiniciaEn: reiniciaEn(ahora).toISOString(),
+        });
       }
 
-      const plan = suscripcion.plan ?? 'GRATUITO';
-      const limite = limiteDelPlan(plan);
-      const periodo = periodoActual();
-      const reserva = await usoRepository.reservar({
-        padreId,
-        periodo,
-        limite,
-      });
-
-      return {
-        padreId,
-        periodo,
-        plan,
-        limite,
-        contador: reserva.contador,
-      };
+      return { padreId, dia, plan, limite, contador: reserva.contador };
     },
 
     async liberarConsulta(reserva) {
       if (!reserva) return;
-      await usoRepository.liberar({
-        padreId: reserva.padreId,
-        periodo: reserva.periodo,
-      });
+      await usoRepository.liberar({ padreId: reserva.padreId, dia: reserva.dia });
+    },
+
+    /** Lanza PREMIUM_REQUERIDO (403) si el plan vigente no es Premium. */
+    async exigirPremium(padreId) {
+      const suscripcion = await suscripcionRepository.obtenerOCrear(padreId);
+      if (planEfectivo(suscripcion, reloj()) !== PLAN_PREMIUM) {
+        throw new PremiumRequeridoError();
+      }
     },
 
     async aplicarEstadoRevenueCat({
@@ -70,64 +105,24 @@ export function crearSuscripcionService({
       fechaRenovacion = null,
     }) {
       const plan = activo ? 'PREMIUM' : 'GRATUITO';
-      const estado = activo
-        ? ESTADO_SUSCRIPCION.ACTIVA
-        : ESTADO_SUSCRIPCION.EXPIRADA;
-
-      const suscripcion = await suscripcionRepository.actualizarPorPadre(
-        padreId,
-        {
-          plan,
-          estado,
-          proveedor: 'REVENUECAT',
-          revenueCatAppUserId: appUserId,
-          entitlementId: activo ? 'premium' : '',
-          fechaRenovacion: fechaRenovacion
-            ? new Date(fechaRenovacion)
-            : null,
-        },
-      );
+      await suscripcionRepository.actualizarPorPadre(padreId, {
+        plan,
+        estado: activo ? ESTADO_SUSCRIPCION.ACTIVA : ESTADO_SUSCRIPCION.EXPIRADA,
+        proveedor: 'REVENUECAT',
+        revenueCatAppUserId: appUserId,
+        entitlementId: activo ? 'premium' : '',
+        fechaRenovacion: fechaRenovacion ? new Date(fechaRenovacion) : null,
+      });
 
       await padreRepository.actualizarPlan(padreId, plan);
       await padreRepository.vincularRevenueCat(padreId, appUserId);
 
-      const uso = await usoRepository.obtener({
-        padreId,
-        periodo: periodoActual(),
-      });
-
-      return serializarSuscripcion(suscripcion, uso, padreId);
+      return obtener(padreId);
     },
 
-    async resumen(padre, { totalTareas, tareasCompletadas, cantidadHijos }) {
-      const padreId = idDe(padre);
-      const [suscripcion, uso] = await Promise.all([
-        suscripcionRepository.obtenerOCrear(padreId),
-        usoRepository.obtener({ padreId, periodo: periodoActual() }),
-      ]);
-      const publica = serializarSuscripcion(suscripcion, uso, padreId);
-      return {
-        nombrePadre: padre.nombre,
-        plan: publica.tipoPlan,
-        consultasUsadas: publica.consultasUsadas,
-        consultasRestantes: publica.consultasRestantes,
-        totalTareas,
-        tareasCompletadas,
-        cantidadHijos,
-      };
+    async resumen(padre, { totalGuias }) {
+      const cuota = await cuotaDe(idDe(padre));
+      return serializarResumen({ padre, cuota, totalGuias });
     },
-
-    async validarAccesoPremium(padreId) {
-      const suscripcion = await suscripcionRepository.obtenerPorPadre(padreId);
-      if (!suscripcion || !esPlanPremium(suscripcion.plan)) {
-        throw new AppError('Esta función requiere el plan Premium.', {
-          status: 402,
-          code: 'REQUIERE_PREMIUM',
-        });
-      }
-      return suscripcion;
-    },
-
-    limiteDelPlan,
   };
 }

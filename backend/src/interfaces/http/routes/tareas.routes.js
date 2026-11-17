@@ -1,26 +1,17 @@
 import express from 'express';
 
 import { analizarTareaSchema } from '../../../application/validators.js';
-import { crearTareasController } from '../controllers/tareas.controller.js';
 import { asyncHandler } from '../middlewares/asyncHandler.js';
 import { crearUploadImagen } from '../middlewares/upload.js';
 import { validar } from '../middlewares/validar.js';
 
 export function crearTareasRoutes({
-  tareaService,
-  suscripcionService,
-  hijoRepository,
-  consultaRepository,
+  controller,
+  requierePremium,
   limits,
   maxImageMb,
 }) {
   const router = express.Router();
-  const controller = crearTareasController({
-    tareaService,
-    suscripcionService,
-    hijoRepository,
-    consultaRepository,
-  });
   const upload = crearUploadImagen({ maxImageMb });
 
   router.post(
@@ -31,9 +22,9 @@ export function crearTareasRoutes({
     asyncHandler(controller.analizar),
   );
 
-  router.get('/', asyncHandler(controller.listar));
-
-  router.get('/:tareaId', asyncHandler(controller.obtener));
+  // Historial de guías: exclusivo de Premium.
+  router.get('/', requierePremium, asyncHandler(controller.listar));
+  router.get('/:tareaId', requierePremium, asyncHandler(controller.obtener));
 
   return router;
 }

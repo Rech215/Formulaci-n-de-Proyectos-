@@ -1,5 +1,5 @@
 function idDe(documento) {
-  return documento?._id?.toString() ?? documento?.id ?? '';
+  return documento?._id?.toString() ?? documento?.id?.toString() ?? '';
 }
 
 function isoOFechaNula(fecha) {
@@ -7,94 +7,70 @@ function isoOFechaNula(fecha) {
 }
 
 /**
- * Formato consumido por la app Flutter (`Padre.fromJson`).
- * No incluye passwordHash ni otros datos sensibles.
+ * Perfil del papá o tutor (`Padre.fromJson` en Flutter).
+ * No incluye passwordHash ni datos de menores.
  */
-export function serializarPadre(padre, hijos) {
+export function serializarPadre(padre, plan) {
   return {
     id: idDe(padre),
     nombre: padre.nombre,
     correo: padre.correo,
-    hijos: (hijos ?? []).map((hijo) => ({
-      id: idDe(hijo),
-      nombre: hijo.nombre,
-      edad: hijo.edad,
-      gradoEscolar: hijo.gradoEscolar,
-    })),
-    planActual: padre.plan ?? 'GRATUITO',
+    planActual: plan ?? padre.plan ?? 'GRATUITO',
     fechaRegistro: isoOFechaNula(padre.fechaRegistro),
   };
 }
 
-export function serializarHijo(hijo) {
+/** Estado del cupo diario de análisis. */
+export function serializarCuota(cuota) {
   return {
-    id: idDe(hijo),
-    nombre: hijo.nombre,
-    edad: hijo.edad,
-    gradoEscolar: hijo.gradoEscolar,
+    plan: cuota.plan,
+    usadosHoy: cuota.usadosHoy,
+    limiteDiario: cuota.limiteDiario,
+    restantes: cuota.restantes,
+    reiniciaEn: cuota.reiniciaEn,
   };
 }
 
-/**
- * Formato consumido por `Suscripcion.fromJson` en Flutter.
- * `limiteConsultas = -1` representa consultas ilimitadas.
- */
-export function serializarSuscripcion(suscripcion, uso, padreId) {
-  const plan = suscripcion?.plan ?? 'GRATUITO';
-  const esPremium = plan === 'PREMIUM';
-  const consultasUsadas = uso?.contador ?? 0;
-
+/** `Suscripcion.fromJson` en Flutter. */
+export function serializarSuscripcion(suscripcion, cuota, padreId) {
   return {
     id: idDe(suscripcion),
-    padreId: padreId?.toString() ?? idDe(suscripcion),
-    tipoPlan: plan,
+    padreId: padreId?.toString() ?? '',
+    tipoPlan: cuota.plan,
     estado: suscripcion?.estado ?? 'ACTIVA',
-    consultasUsadas,
-    limiteConsultas: -1,
-    consultasRestantes: null,
-    esPremium,
+    esPremium: cuota.plan === 'PREMIUM',
+    usadosHoy: cuota.usadosHoy,
+    limiteDiario: cuota.limiteDiario,
+    restantes: cuota.restantes,
+    reiniciaEn: cuota.reiniciaEn,
     fechaInicio: isoOFechaNula(suscripcion?.fechaInicio ?? new Date()),
     fechaRenovacion: isoOFechaNula(suscripcion?.fechaRenovacion),
   };
 }
 
+/** `ResumenUso.fromJson` en Flutter (pantalla de inicio). */
+export function serializarResumen({ padre, cuota, totalGuias }) {
+  return {
+    nombrePadre: padre?.nombre ?? '',
+    ...serializarCuota(cuota),
+    esPremium: cuota.plan === 'PREMIUM',
+    totalGuias,
+  };
+}
+
 /**
- * Formato consumido por `Tarea.fromJson` en Flutter.
- * La imagen no existe en el servidor: `imagenUrl` es solo una marca de
- * privacidad para que la app sepa que no hay archivo retenido.
+ * Guía pedagógica guardada (`Tarea.fromJson` en Flutter).
+ * La foto nunca existe en el servidor, por eso no hay campo de imagen.
  */
 export function serializarConsulta(consulta) {
   return {
     id: idDe(consulta),
-    padreId: consulta.padreId?.toString() ?? '',
-    imagenUrl: 'memoria://no-retenida',
-    nombreHijo: consulta.nombreHijo ?? '',
     estado: consulta.estado ?? 'COMPLETADA',
-    materia: consulta.materia,
-    temaDetectado: consulta.temaDetectado,
-    metodoSEP: consulta.metodoSEP,
+    gradoEscolar: consulta.gradoEscolar || null,
+    materia: consulta.materia ?? '',
+    temaDetectado: consulta.temaDetectado ?? '',
+    metodoSEP: consulta.metodoSEP ?? '',
     preguntasGuia: consulta.preguntasGuia ?? [],
     fechaCreacion: isoOFechaNula(consulta.creadoEn ?? new Date()),
-    mensajeError: null,
-  };
-}
-
-export function serializarResumenUso({
-  padre,
-  suscripcion,
-  uso,
-  totalTareas,
-  tareasCompletadas,
-  cantidadHijos,
-}) {
-  const publica = serializarSuscripcion(suscripcion, uso, padre?._id);
-  return {
-    nombrePadre: padre?.nombre ?? '',
-    plan: publica.tipoPlan,
-    consultasUsadas: publica.consultasUsadas,
-    consultasRestantes: publica.consultasRestantes,
-    totalTareas,
-    tareasCompletadas,
-    cantidadHijos,
   };
 }

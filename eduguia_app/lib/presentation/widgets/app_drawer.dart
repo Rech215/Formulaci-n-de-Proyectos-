@@ -71,21 +71,6 @@ class AppDrawer extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (padre != null && padre.hijos.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 10),
-                    Text(
-                      padre.hijos
-                          .map(
-                            (hijo) => '${hijo.nombre} · ${hijo.gradoEscolar}',
-                          )
-                          .join('\n'),
-                      style: TextStyle(
-                        color: Colors.white.withAlpha(204),
-                        fontSize: 12,
-                        height: 1.5,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),

@@ -1,5 +1,7 @@
 import { ConsultaModel } from '../mongoose/models/consulta.model.js';
 
+const OBJECT_ID = /^[a-f0-9]{24}$/i;
+
 export function crearConsultaRepository() {
   return {
     crear(datos) {
@@ -13,19 +15,14 @@ export function crearConsultaRepository() {
         .limit(Math.min(limite, 100));
     },
 
-    buscarPorIdYPadre(consultaId, padreId) {
+    /** Devuelve null si el id no tiene formato válido (en vez de un error 500). */
+    async buscarPorIdYPadre(consultaId, padreId) {
+      if (!OBJECT_ID.test(String(consultaId))) return null;
       return ConsultaModel.findOne({ _id: consultaId, padreId });
     },
 
     contarPorPadre(padreId) {
       return ConsultaModel.countDocuments({ padreId });
-    },
-
-    contarCompletadas(padreId) {
-      return ConsultaModel.countDocuments({
-        padreId,
-        estado: 'COMPLETADA',
-      });
     },
   };
 }

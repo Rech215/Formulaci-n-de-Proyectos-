@@ -15,11 +15,16 @@ export function crearApp({
   maxImageMb,
   webhookSecret,
   rateLimits,
+  trustProxy = '',
 }) {
   const app = express();
   const limits = rateLimits ?? crearRateLimits();
 
   app.disable('x-powered-by');
+  if (trustProxy) {
+    // Necesario para que el límite por IP funcione detrás de un proxy HTTPS.
+    app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+  }
   app.use(helmet());
   app.use(cors({
     origin: corsOrigin === '*'

@@ -1,84 +1,73 @@
 import multer from 'multer';
+
 import { AppError } from '../../../domain/errors.js';
 
-function esErrorDuplicado(error) {
-  return error?.code === 11000;
+function responder(res, status, code, message, details = null) {
+  return res.status(status).json({ error: { code, message, details } });
 }
 
-function esErrorValidacionMongoose(error) {
-  return error?.name === 'ValidationError';
-}
+const MENSAJES_MULTER = Object.freeze({
+  LIMIT_FILE_SIZE: [413, 'IMAGEN_DEMASIADO_GRANDE',
+    'La foto pesa demasiado. Recórtala o toma una foto más ligera.'],
+  LIMIT_UNEXPECTED_FILE: [422, 'IMAGEN_INVALIDA',
+    'Envía una sola foto en el campo "imagen".'],
+  LIMIT_FILE_COUNT: [422, 'IMAGEN_INVALIDA', 'Envía una sola foto a la vez.'],
+});
 
 /**
- * Respuesta de error uniforme para Flutter.
+ * Respuesta de error uniforme para Flutter:
+ * { "error": { "code": "...", "message": "...", "details": ... } }
  *
- * Formato:
- * { "error": { "code": "...", "message": "...", "details": [...] } }
- *
- * Nunca se registran cuerpos, imágenes, tokens ni datos personales.
+ * Los mensajes están pensados para mostrarse tal cual a un papá. Nunca se
+ * registran cuerpos, imágenes, tokens ni datos personales.
  */
 export function crearErrorHandler({ logger, esProduccion }) {
   return function manejarError(error, req, res, _next) {
     if (error instanceof AppError) {
-      return res.status(error.status).json({
-        error: {
-          code: error.code,
-          message: error.message,
-          details: error.details ?? null,
-        },
-      });
+      return responder(res, error.status, error.code, error.message, error.details ?? null);
     }
 
     if (error instanceof multer.MulterError) {
-      const esTamano = error.code === 'LIMIT_FILE_SIZE';
-      return res.status(esTamano ? 413 : 422).json({
-        error: {
-          code: esTamano ? 'IMAGEN_DEMASIADO_GRANDE' : 'IMAGEN_INVALIDA',
-          message: esTamano
-            ? 'La imagen excede el tamaño máximo permitido.'
-            : 'No pudimos recibir la imagen adjunta.',
-          details: null,
-        },
-      });
+      const [status, code, message] = MENSAJES_MULTER[error.code]
+        ?? [422, 'IMAGEN_INVALIDA', 'No pudimos recibir la foto. Intenta de nuevo.'];
+      return responder(res, status, code, message);
     }
 
-    if (esErrorDuplicado(error)) {
-      return res.status(409).json({
-        error: {
-          code: 'REGISTRO_DUPLICADO',
-          message: 'Ya existe un registro con esos datos.',
-          details: null,
-        },
-      });
+    if (error?.type === 'entity.parse.failed') {
+      return responder(res, 400, 'SOLICITUD_INVALIDA',
+        'No pudimos leer los datos enviados. Intenta de nuevo.');
     }
 
-    if (esErrorValidacionMongoose(error)) {
-      return res.status(422).json({
-        error: {
-          code: 'DATOS_INVALIDOS',
-          message: 'Los datos enviados no cumplen el formato esperado.',
-          details: null,
-        },
-      });
+    if (error?.type === 'entity.too.large') {
+      return responder(res, 413, 'SOLICITUD_DEMASIADO_GRANDE',
+        'Los datos enviados son demasiado grandes.');
+    }
+
+    if (error?.name === 'CastError') {
+      return responder(res, 404, 'NO_ENCONTRADO', 'No encontramos lo que buscas.');
+    }
+
+    if (error?.name === 'ValidationError') {
+      return responder(res, 422, 'DATOS_INVALIDOS',
+        'Los datos no tienen el formato esperado.');
     }
 
     logger.error(
       {
-        error: error?.message,
-        ruta: req.originalUrl,
+        error: error?.name,
+        detalle: error?.message,
+        ruta: req.originalUrl?.split('?')[0],
         metodo: req.method,
       },
       'Error no controlado en la API',
     );
 
-    return res.status(500).json({
-      error: {
-        code: 'ERROR_INTERNO',
-        message: esProduccion
-          ? 'Ocurrió un error interno. Intenta de nuevo.'
-          : (error?.message ?? 'Ocurrió un error interno.'),
-        details: null,
-      },
-    });
+    return responder(
+      res,
+      500,
+      'ERROR_INTERNO',
+      'Algo salió mal de nuestro lado. Intenta de nuevo en unos minutos.',
+      esProduccion ? null : (error?.message ?? null),
+    );
   };
 }

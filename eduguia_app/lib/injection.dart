@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
 import 'data/remote/api_client.dart';
@@ -25,15 +24,14 @@ final GetIt getIt = GetIt.instance;
 
 /// Registra todas las dependencias de la aplicación.
 ///
-/// Cuando [useMocks] es true se usa [MockEduGuiaRepository]; de lo contrario
-/// se conecta al backend Node.js mediante [ApiEduGuiaRepository].
+/// Los repositorios simulados se usan **solo** si `USE_MOCKS=true` (en
+/// `.env` o con `--dart-define=EDUGUIA_USAR_MOCK=true`) o si se pide de forma
+/// explícita con [useMocks]. En cualquier otro caso, debug o release, la app
+/// habla con el backend real mediante [ApiEduGuiaRepository].
 Future<void> configureDependencies({bool? useMocks}) async {
   await ApiConfig.load();
 
-  // En el entorno de desarrollo (debug) se fuerzan los repositorios Mock o
-  // InMemory para no depender del backend Node.js. En release se respeta la
-  // configuración de .env o el valor explícito recibido.
-  final usarMocks = useMocks ?? (kDebugMode || ApiConfig.useMocks);
+  final usarMocks = useMocks ?? ApiConfig.useMocks;
 
   getIt.registerLazySingleton<HistorialRepository>(() => HistorialService());
   getIt.registerLazySingleton<ScanQuotaRepository>(
@@ -55,7 +53,10 @@ Future<void> configureDependencies({bool? useMocks}) async {
   getIt.registerLazySingleton<BaseEduGuiaRepository>(
     () => usarMocks
         ? MockEduGuiaRepository()
-        : ApiEduGuiaRepository(apiClient: getIt<ApiClient>()),
+        : ApiEduGuiaRepository(
+            apiClient: getIt<ApiClient>(),
+            analysisTimeout: ApiConfig.analysisTimeout,
+          ),
   );
 
   getIt.registerLazySingleton<EduGuiaUseCases>(
@@ -71,15 +72,12 @@ Future<void> configureDependencies({bool? useMocks}) async {
       useCases: getIt<EduGuiaUseCases>(),
       pagosRepository: getIt<PagosRepository>(),
       scanQuotaRepository: getIt<ScanQuotaRepository>(),
+      historialRepository: getIt<HistorialRepository>(),
     ),
   );
 
   getIt.registerLazySingleton<AnalysisProvider>(
-    () => AnalysisProvider(
-      useCases: getIt<EduGuiaUseCases>(),
-      latenciaSimulada:
-          usarMocks ? const Duration(milliseconds: 2600) : Duration.zero,
-    ),
+    () => AnalysisProvider(useCases: getIt<EduGuiaUseCases>()),
   );
 }
 

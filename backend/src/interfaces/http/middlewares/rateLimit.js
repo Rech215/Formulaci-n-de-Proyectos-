@@ -1,7 +1,7 @@
 import rateLimit from 'express-rate-limit';
 
 /**
- * Límites básicos de abuso. No sustituyen al límite de negocio de 5 tareas:
+ * Límites básicos de abuso. No sustituyen al límite diario de análisis (2 gratuito / 10 Premium):
  * solo protegen la API de ráfagas automatizadas.
  */
 export function crearRateLimits() {

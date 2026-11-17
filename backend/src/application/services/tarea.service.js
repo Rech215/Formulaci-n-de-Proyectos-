@@ -3,16 +3,14 @@ import { AppError } from '../../domain/errors.js';
 /**
  * Orquesta el análisis de una tarea escolar.
  *
- * Orden de operaciones:
- *  1. Reserva atómica de la consulta (límite de 5 tareas del plan gratuito).
+ *  1. Reserva atómica del análisis del día (2 gratuito / 10 Premium).
  *  2. Saneamiento de la imagen en memoria (sin EXIF, sin disco).
- *  3. Llamada al proveedor multimodal con el system prompt estricto.
+ *  3. Llamada al proveedor de IA con el prompt de sistema.
  *  4. Validación del contrato JSON y detección de fugas de respuesta.
  *  5. Persistencia únicamente del resultado pedagógico.
  *
- * Si algo falla antes de guardar, la reserva se libera para no cobrarle al
- * usuario una consulta que no produjo resultado. Los buffers se sobrescriben
- * con ceros en `finally` para no dejar rastros de la tarea del menor.
+ * Si algo falla antes de guardar, la reserva se libera para no cobrar un
+ * análisis que no produjo guía. Los buffers se sobrescriben con ceros.
  */
 export function crearTareaService({
   suscripcionService,
@@ -24,69 +22,54 @@ export function crearTareaService({
   sanearImagen,
 }) {
   return {
-    async analizar({
-      padre,
-      hijo,
-      materiaSugerida = '',
-      imagen,
-      mimeType,
-    }) {
+    async analizar({ padre, gradoEscolar = null, imagen, mimeType }) {
       if (!Buffer.isBuffer(imagen) || imagen.length === 0) {
-        throw new AppError('La imagen de la tarea es obligatoria.', {
+        throw new AppError('Necesitamos la foto de la tarea para analizarla.', {
           status: 422,
           code: 'IMAGEN_REQUERIDA',
         });
       }
 
-      const reserva = await suscripcionService.reservarConsulta(padre);
-      const inicio = Date.now();
-      let resultadoGuardado = false;
-
       try {
-        const saneada = await sanearImagen(imagen, mimeType);
+        const reserva = await suscripcionService.reservarConsulta(padre);
+        const inicio = Date.now();
+        let guardado = false;
 
         try {
-          const systemPrompt = construirSystemPrompt({
-            gradoEscolar: hijo.gradoEscolar,
-            edadHijo: hijo.edad,
-            materiaSugerida,
-          });
-          const userPrompt = construirPromptUsuario({ materiaSugerida });
+          const saneada = await sanearImagen(imagen, mimeType);
 
-          const textoSinValidar = await proveedorIA.analizarImagen({
-            imagen: saneada.buffer,
-            mimeType: saneada.mimeType,
-            systemPrompt,
-            userPrompt,
-          });
+          try {
+            const textoSinValidar = await proveedorIA.analizarImagen({
+              imagen: saneada.buffer,
+              mimeType: saneada.mimeType,
+              systemPrompt: construirSystemPrompt({ gradoEscolar }),
+              userPrompt: construirPromptUsuario({ gradoEscolar }),
+            });
 
-          const resultado = parsearResultadoIA(textoSinValidar);
+            const resultado = parsearResultadoIA(textoSinValidar);
 
-          const consulta = await consultaRepository.crear({
-            padreId: padre._id,
-            hijoId: hijo._id,
-            nombreHijo: hijo.nombre,
-            gradoEscolar: hijo.gradoEscolar,
-            edadHijo: hijo.edad,
-            materia: resultado.materia,
-            temaDetectado: resultado.temaDetectado,
-            metodoSEP: resultado.metodoSEP,
-            preguntasGuia: resultado.preguntasGuia,
-            estado: 'COMPLETADA',
-            modeloIA: proveedorIA.modelo,
-            duracionMs: Date.now() - inicio,
-          });
+            const consulta = await consultaRepository.crear({
+              padreId: padre._id,
+              gradoEscolar: gradoEscolar ?? '',
+              materia: resultado.materia,
+              temaDetectado: resultado.temaDetectado,
+              metodoSEP: resultado.metodoSEP,
+              preguntasGuia: resultado.preguntasGuia,
+              estado: 'COMPLETADA',
+              modeloIA: proveedorIA.modelo,
+              duracionMs: Date.now() - inicio,
+            });
 
-          resultadoGuardado = true;
-          return consulta;
+            guardado = true;
+            return consulta;
+          } finally {
+            saneada.buffer.fill(0);
+          }
         } finally {
-          saneada.buffer.fill(0);
+          if (!guardado) {
+            await suscripcionService.liberarConsulta(reserva);
+          }
         }
-      } catch (error) {
-        if (!resultadoGuardado) {
-          await suscripcionService.liberarConsulta(reserva);
-        }
-        throw error;
       } finally {
         imagen.fill(0);
       }

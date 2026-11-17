@@ -34,4 +34,15 @@ void main() {
 
     expect(await servicio.obtenerUsadosHoy('padre-1'), 0);
   });
+
+  test('guarda como caché el valor que informa el servidor', () async {
+    var hoy = DateTime(2026, 5, 2, 10);
+    final servicio = ScanQuotaService(ahora: () => hoy);
+
+    await servicio.guardarUsadosHoy('padre-1', 2);
+    expect(await servicio.obtenerUsadosHoy('padre-1'), 2);
+
+    hoy = DateTime(2026, 5, 3, 8);
+    expect(await servicio.obtenerUsadosHoy('padre-1'), 0);
+  });
 }

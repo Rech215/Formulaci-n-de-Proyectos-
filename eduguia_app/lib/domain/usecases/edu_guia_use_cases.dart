@@ -1,4 +1,3 @@
-import '../entities/hijo.dart';
 import '../entities/padre.dart';
 import '../entities/resumen_uso.dart';
 import '../entities/suscripcion.dart';
@@ -14,13 +13,11 @@ class RegistrarPadre {
     required String nombre,
     required String correo,
     required String password,
-    List<Hijo> hijos = const <Hijo>[],
   }) {
     return _repository.registrarPadre(
       nombre: nombre,
       correo: correo,
       password: password,
-      hijos: hijos,
     );
   }
 }
@@ -59,54 +56,6 @@ class ObtenerPadre {
   Future<Padre> call(String padreId) => _repository.obtenerPadre(padreId);
 }
 
-class AgregarHijo {
-  const AgregarHijo(this._repository);
-
-  final BaseEduGuiaRepository _repository;
-
-  Future<Padre> call(String padreId, Hijo hijo) {
-    return _repository.agregarHijo(padreId, hijo);
-  }
-}
-
-class EliminarHijo {
-  const EliminarHijo(this._repository);
-
-  final BaseEduGuiaRepository _repository;
-
-  Future<Padre> call(String padreId, String nombreHijo) {
-    return _repository.eliminarHijo(padreId, nombreHijo);
-  }
-}
-
-class CrearTarea {
-  const CrearTarea(this._repository);
-
-  final BaseEduGuiaRepository _repository;
-
-  Future<Tarea> call({
-    required String padreId,
-    required String imagenUrl,
-    required String nombreHijo,
-  }) {
-    return _repository.crearTarea(
-      padreId: padreId,
-      imagenUrl: imagenUrl,
-      nombreHijo: nombreHijo,
-    );
-  }
-}
-
-class IniciarAnalisisTarea {
-  const IniciarAnalisisTarea(this._repository);
-
-  final BaseEduGuiaRepository _repository;
-
-  Future<Tarea> call(String tareaId) {
-    return _repository.iniciarAnalisisTarea(tareaId);
-  }
-}
-
 class AnalizarTarea {
   const AnalizarTarea(this._repository);
 
@@ -115,35 +64,13 @@ class AnalizarTarea {
   Future<Tarea> call({
     required String padreId,
     required String imagenPath,
-    required String nombreHijo,
-    String materiaSugerida = '',
+    String? gradoEscolar,
   }) {
     return _repository.analizarTarea(
       padreId: padreId,
       imagenPath: imagenPath,
-      nombreHijo: nombreHijo,
-      materiaSugerida: materiaSugerida,
+      gradoEscolar: gradoEscolar,
     );
-  }
-}
-
-class CompletarAnalisisTarea {
-  const CompletarAnalisisTarea(this._repository);
-
-  final BaseEduGuiaRepository _repository;
-
-  Future<Tarea> call(String tareaId, ResultadoAnalisis resultado) {
-    return _repository.completarAnalisisTarea(tareaId, resultado);
-  }
-}
-
-class MarcarErrorTarea {
-  const MarcarErrorTarea(this._repository);
-
-  final BaseEduGuiaRepository _repository;
-
-  Future<Tarea> call(String tareaId, String mensaje) {
-    return _repository.marcarErrorTarea(tareaId, mensaje);
   }
 }
 
@@ -203,14 +130,6 @@ class CancelarSuscripcion {
   }
 }
 
-class PuedeConsultar {
-  const PuedeConsultar(this._repository);
-
-  final BaseEduGuiaRepository _repository;
-
-  Future<bool> call(String padreId) => _repository.puedeConsultar(padreId);
-}
-
 class ObtenerResumenUso {
   const ObtenerResumenUso(this._repository);
 
@@ -228,20 +147,13 @@ class EduGuiaUseCases {
         restaurarSesion = RestaurarSesion(repository),
         cerrarSesion = CerrarSesion(repository),
         obtenerPadre = ObtenerPadre(repository),
-        agregarHijo = AgregarHijo(repository),
-        eliminarHijo = EliminarHijo(repository),
         analizarTarea = AnalizarTarea(repository),
-        crearTarea = CrearTarea(repository),
-        iniciarAnalisisTarea = IniciarAnalisisTarea(repository),
-        completarAnalisisTarea = CompletarAnalisisTarea(repository),
-        marcarErrorTarea = MarcarErrorTarea(repository),
         obtenerTareasPorPadre = ObtenerTareasPorPadre(repository),
         obtenerTarea = ObtenerTarea(repository),
         obtenerSuscripcion = ObtenerSuscripcion(repository),
         validarSuscripcion = ValidarSuscripcion(repository),
         actualizarPlan = ActualizarPlan(repository),
         cancelarSuscripcion = CancelarSuscripcion(repository),
-        puedeConsultar = PuedeConsultar(repository),
         obtenerResumenUso = ObtenerResumenUso(repository);
 
   final RegistrarPadre registrarPadre;
@@ -249,19 +161,12 @@ class EduGuiaUseCases {
   final RestaurarSesion restaurarSesion;
   final CerrarSesion cerrarSesion;
   final ObtenerPadre obtenerPadre;
-  final AgregarHijo agregarHijo;
-  final EliminarHijo eliminarHijo;
   final AnalizarTarea analizarTarea;
-  final CrearTarea crearTarea;
-  final IniciarAnalisisTarea iniciarAnalisisTarea;
-  final CompletarAnalisisTarea completarAnalisisTarea;
-  final MarcarErrorTarea marcarErrorTarea;
   final ObtenerTareasPorPadre obtenerTareasPorPadre;
   final ObtenerTarea obtenerTarea;
   final ObtenerSuscripcion obtenerSuscripcion;
   final ValidarSuscripcion validarSuscripcion;
   final ActualizarPlan actualizarPlan;
   final CancelarSuscripcion cancelarSuscripcion;
-  final PuedeConsultar puedeConsultar;
   final ObtenerResumenUso obtenerResumenUso;
 }
