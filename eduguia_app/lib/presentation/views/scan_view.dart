@@ -12,6 +12,7 @@ import '../../injection.dart';
 import '../state/analysis_provider.dart';
 import '../state/session_provider.dart';
 import '../widgets/ad_interstitial.dart';
+import '../widgets/error_info.dart';
 import '../widgets/shimmer_loading.dart';
 
 class ScanView extends StatefulWidget {
@@ -26,6 +27,9 @@ class _ScanViewState extends State<ScanView> {
   XFile? _imagen;
   String? _errorPicker;
   bool _isLoading = false;
+
+  /// Grado de la tarea ("1" a "6"); null = "No sé" (opcional).
+  String? _grado;
 
   /// Archivos que la cámara y el recorte dejan en la caché del teléfono.
   /// Se borran al terminar el análisis (éxito o error), al cambiar de foto y
@@ -126,6 +130,7 @@ class _ScanViewState extends State<ScanView> {
       await analysis.analizarTarea(
         padreId: padre.id,
         imagenPath: _imagen!.path,
+        gradoEscolar: _grado,
       );
 
       // La foto ya no se necesita: se borra del teléfono (éxito o error).
@@ -136,7 +141,8 @@ class _ScanViewState extends State<ScanView> {
       if (analysis.estado == EstadoAnalisis.error) {
         final error = analysis.errorExcepcion;
         if (await session.manejarSesionExpirada(error ?? Object())) return;
-        if (error is ServerException && error.esLimiteDiario) {
+        if (error is ServerException &&
+            (error.esLimiteDiario || error.code == 'LIMITE_FUERA_DE_ALCANCE')) {
           // El servidor es la fuente de verdad del cupo: se sincroniza.
           await session.recargar();
         }
@@ -208,7 +214,7 @@ class _ScanViewState extends State<ScanView> {
                     if (analysis.estado == EstadoAnalisis.analizando)
                       _buildAnalizando()
                     else if (analysis.estado == EstadoAnalisis.error)
-                      _buildError(analysis)
+                      _buildError(analysis, session)
                     else if (!session.puedeEscanearHoy && _imagen == null)
                       _buildLimiteAlcanzado(session)
                     else if (_imagen == null)
@@ -496,6 +502,12 @@ class _ScanViewState extends State<ScanView> {
             ),
           ),
         ),
+        const SizedBox(height: 14),
+        _SelectorGrado(
+          seleccionado: _grado,
+          habilitado: !_isLoading,
+          onCambio: (grado) => setState(() => _grado = grado),
+        ),
         const SizedBox(height: 16),
         Row(
           children: <Widget>[
@@ -558,7 +570,8 @@ class _ScanViewState extends State<ScanView> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Identificando materia, método SEP\ny generando preguntas guía...',
+          'Preparando la guía: qué está aprendiendo, un ejemplo\n'
+          'parecido y preguntas para tu hijo. Puede tardar hasta un minuto.',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: AppColors.slate500,
@@ -572,22 +585,28 @@ class _ScanViewState extends State<ScanView> {
     );
   }
 
-  Widget _buildError(AnalysisProvider analysis) {
+  Widget _buildError(AnalysisProvider analysis, SessionProvider session) {
+    final info = infoDeError(
+      analysis.errorExcepcion,
+      esPremium: session.esPremium,
+    );
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.red500.withAlpha(77)),
+        border: Border.all(color: info.color.withAlpha(77)),
       ),
       child: Column(
         children: <Widget>[
-          const Icon(Icons.error_outline, color: AppColors.red600, size: 42),
+          Icon(info.icono, color: info.color, size: 42),
           const SizedBox(height: 14),
-          const Text(
-            'No pudimos analizar la tarea',
-            style: TextStyle(
+          Text(
+            info.titulo,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: AppColors.slate900,
@@ -595,7 +614,7 @@ class _ScanViewState extends State<ScanView> {
           ),
           const SizedBox(height: 8),
           Text(
-            analysis.error ?? 'Ocurrió un error inesperado.',
+            info.mensaje,
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: AppColors.slate600,
@@ -604,13 +623,106 @@ class _ScanViewState extends State<ScanView> {
             ),
           ),
           const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _reiniciar,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Intentar de nuevo'),
+          for (var i = 0; i < info.acciones.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: i == 0
+                  ? FilledButton.icon(
+                      onPressed: () => _ejecutarAccion(info.acciones[i]),
+                      icon: Icon(iconoDeAccion(info.acciones[i]), size: 18),
+                      label: Text(textoDeAccion(info.acciones[i])),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed: () => _ejecutarAccion(info.acciones[i]),
+                      icon: Icon(iconoDeAccion(info.acciones[i]), size: 18),
+                      label: Text(textoDeAccion(info.acciones[i])),
+                    ),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _ejecutarAccion(AccionError accion) {
+    _reiniciar();
+    switch (accion) {
+      case AccionError.reintentar:
+      case AccionError.nuevaFoto:
+        break; // Vuelve a la pantalla para tomar o elegir otra foto.
+      case AccionError.premium:
+        context.go('/premium');
+      case AccionError.inicio:
+        context.go('/home');
+      case AccionError.historial:
+        context.go('/history');
+      case AccionError.iniciarSesion:
+        context.go('/login');
+    }
+  }
+}
+
+/// "¿De qué grado es la tarea?" (opcional, 1° a 6°).
+class _SelectorGrado extends StatelessWidget {
+  const _SelectorGrado({
+    required this.seleccionado,
+    required this.habilitado,
+    required this.onCambio,
+  });
+
+  final String? seleccionado;
+  final bool habilitado;
+  final ValueChanged<String?> onCambio;
+
+  static const List<String> _grados = <String>['1', '2', '3', '4', '5', '6'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text(
+            '¿De qué grado es la tarea?',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+              color: AppColors.slate900,
+            ),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Opcional: ayuda a que la guía sea más precisa.',
+            style: TextStyle(color: AppColors.slate500, fontSize: 12),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('No sé'),
+                selected: seleccionado == null,
+                onSelected: habilitado ? (_) => onCambio(null) : null,
+              ),
+              for (final grado in _grados)
+                ChoiceChip(
+                  label: Text('$grado°'),
+                  tooltip: '$grado° de primaria',
+                  selected: seleccionado == grado,
+                  onSelected: habilitado
+                      ? (activo) => onCambio(activo ? grado : null)
+                      : null,
+                ),
+            ],
           ),
         ],
       ),
