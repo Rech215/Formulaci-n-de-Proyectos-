@@ -31,7 +31,7 @@ fce05c4 docs: diagnóstico técnico de la Fase 1
 ba8b6da feat(fase-3): guía pedagógica nueva con IA y validador anti-respuesta
 540efb1 feat: borrar guías del historial y tope diario de fotos fuera de alcance
 6ced0f2 feat(fase-4): guía como mini documento, selector de grado y errores claros
-(fase 5) test(fase-5): integración con MongoDB, recorrido completo y reporte final
+af3d5c7 test(fase-5): integración con MongoDB, recorrido completo y reporte final
 ```
 
 ---
