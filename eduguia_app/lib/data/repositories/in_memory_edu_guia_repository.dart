@@ -11,10 +11,15 @@ import '../../domain/repositories/edu_guia_repository.dart';
 /// pantalla) e historial solo para Premium. Útil para pruebas y para usar la
 /// app sin servidor (`USE_MOCKS=true`). Nada se conserva al cerrar la app.
 class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
-  InMemoryEduGuiaRepository({DateTime Function()? ahora})
-      : _ahora = ahora ?? DateTime.now;
+  InMemoryEduGuiaRepository({
+    DateTime Function()? ahora,
+    this.limiteFueraDeAlcance = 5,
+  }) : _ahora = ahora ?? DateTime.now;
 
   static const int passwordMinimo = 8;
+
+  /// Fotos fuera de alcance por día que no gastan cupo (igual que el backend).
+  final int limiteFueraDeAlcance;
 
   final DateTime Function() _ahora;
   final Map<String, Padre> _padres = <String, Padre>{};
@@ -23,6 +28,7 @@ class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
   final Map<String, Suscripcion> _suscripciones = <String, Suscripcion>{};
   final Map<String, String> _passwords = <String, String>{};
   final Map<String, int> _usosPorDia = <String, int>{};
+  final Map<String, int> _fueraDeAlcancePorDia = <String, int>{};
   int _contadorId = 0;
   String? _sesionActiva;
 
@@ -42,6 +48,14 @@ class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
   }
 
   int _usadosHoy(String padreId) => _usosPorDia['$padreId|$_diaActual'] ?? 0;
+
+  int _fueraDeAlcanceHoy(String padreId) =>
+      _fueraDeAlcancePorDia['$padreId|$_diaActual'] ?? 0;
+
+  /// Decide si la foto simulada está fuera de alcance. Por defecto, cuando el
+  /// nombre del archivo contiene "fuera" (útil en pruebas).
+  bool esFotoFueraDeAlcance(String imagenPath) =>
+      imagenPath.toLowerCase().contains('fuera');
 
   @override
   Future<Padre> registrarPadre({
@@ -140,6 +154,40 @@ class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
       );
     }
 
+    if (esFotoFueraDeAlcance(imagenPath)) {
+      final fuera = _fueraDeAlcanceHoy(padreId);
+      if (fuera >= limiteFueraDeAlcance) {
+        // Igual que el servidor: pasado el tope, cuenta como análisis.
+        _usosPorDia['$padreId|$_diaActual'] = usados + 1;
+        throw ServerException(
+          'Hoy ya revisamos $limiteFueraDeAlcance fotos que no eran de '
+          'Matemáticas o Razonamiento lógico de primaria. Para cuidar el '
+          'servicio, esta se contó como uno de tus análisis del día. Intenta '
+          'con una foto de la tarea de matemáticas de tu hijo.',
+          code: 'LIMITE_FUERA_DE_ALCANCE',
+          statusCode: 429,
+          details: <String, dynamic>{
+            'fueraDeAlcanceHoy': fuera,
+            'limite': limiteFueraDeAlcance,
+            'reiniciaEn': _reiniciaEn.toIso8601String(),
+            'contadoComoAnalisis': true,
+          },
+        );
+      }
+      _fueraDeAlcancePorDia['$padreId|$_diaActual'] = fuera + 1;
+      return Tarea(
+        id: '',
+        fueraDeAlcance: true,
+        gradoEscolar: gradoEscolar,
+        materia: 'Español',
+        mensaje: 'Esta foto parece ser de Español. Por ahora EduGuía solo '
+            'ayuda con tareas de Matemáticas y Razonamiento lógico de 1° a '
+            '6° de primaria. Intenta con otra foto: no se descontó de tus '
+            'análisis de hoy.',
+        fechaCreacion: _ahora(),
+      );
+    }
+
     _usosPorDia['$padreId|$_diaActual'] = usados + 1;
 
     final tarea = guiaDeEjemplo(
@@ -176,6 +224,34 @@ class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
       );
     }
     return tarea;
+  }
+
+  @override
+  Future<int> eliminarTarea(String tareaId) async {
+    final padreId = _sesionActiva;
+    if (padreId == null || _duenoTarea[tareaId] != padreId) {
+      throw const ServerException(
+        'No encontramos esa guía en tu historial.',
+        code: 'NO_ENCONTRADO',
+        statusCode: 404,
+      );
+    }
+    _tareas.remove(tareaId);
+    _duenoTarea.remove(tareaId);
+    return 1;
+  }
+
+  @override
+  Future<int> eliminarHistorial(String padreId) async {
+    final ids = _duenoTarea.entries
+        .where((entrada) => entrada.value == padreId)
+        .map((entrada) => entrada.key)
+        .toList(growable: false);
+    for (final id in ids) {
+      _tareas.remove(id);
+      _duenoTarea.remove(id);
+    }
+    return ids.length;
   }
 
   @override
@@ -224,6 +300,8 @@ class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
       restantes: suscripcion.restantesHoy,
       reiniciaEn: _reiniciaEn,
       totalGuias: _duenoTarea.values.where((id) => id == padreId).length,
+      fueraDeAlcanceHoy: _fueraDeAlcanceHoy(padreId),
+      limiteFueraDeAlcance: limiteFueraDeAlcance,
     );
   }
 

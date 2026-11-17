@@ -1,12 +1,17 @@
 import {
   ESTADO_SUSCRIPCION,
+  LIMITE_FUERA_DE_ALCANCE_PREDETERMINADO,
   PLAN_PREMIUM,
   diaActual,
   limiteDiarioDelPlan,
   planEfectivo,
   reiniciaEn,
 } from '../../domain/suscripcion.js';
-import { LimiteDiarioError, PremiumRequeridoError } from '../../domain/errors.js';
+import {
+  LimiteDiarioError,
+  LimiteFueraDeAlcanceError,
+  PremiumRequeridoError,
+} from '../../domain/errors.js';
 import { serializarResumen, serializarSuscripcion } from '../serializers.js';
 
 function idDe(padre) {
@@ -24,6 +29,7 @@ export function crearSuscripcionService({
   suscripcionRepository,
   usoRepository,
   reloj = () => new Date(),
+  limiteFueraDeAlcance = LIMITE_FUERA_DE_ALCANCE_PREDETERMINADO,
 }) {
   async function cuotaDe(padreId) {
     const ahora = reloj();
@@ -42,6 +48,8 @@ export function crearSuscripcionService({
       limiteDiario,
       restantes: Math.max(0, limiteDiario - usadosHoy),
       reiniciaEn: reiniciaEn(ahora).toISOString(),
+      fueraDeAlcanceHoy: uso?.fueraDeAlcance ?? 0,
+      limiteFueraDeAlcance,
     };
   }
 
@@ -83,6 +91,27 @@ export function crearSuscripcionService({
       }
 
       return { padreId, dia, plan, limite, contador: reserva.contador };
+    },
+
+    /**
+     * Registra una foto fuera de alcance. Hasta el tope diario no gasta cupo
+     * (la reserva se libera después). Al pasarlo lanza LIMITE_FUERA_DE_ALCANCE
+     * (429) y la reserva NO se libera: cuenta como un análisis normal, así el
+     * costo de IA queda acotado por el límite del plan.
+     */
+    async registrarFueraDeAlcance(reserva) {
+      const registro = await usoRepository.registrarFueraDeAlcance({
+        padreId: reserva.padreId,
+        dia: reserva.dia,
+        limite: limiteFueraDeAlcance,
+      });
+      if (!registro.permitido) {
+        throw new LimiteFueraDeAlcanceError({
+          fueraDeAlcanceHoy: registro.contador,
+          limite: limiteFueraDeAlcance,
+          reiniciaEn: reiniciaEn(reloj()).toISOString(),
+        });
+      }
     },
 
     async liberarConsulta(reserva) {

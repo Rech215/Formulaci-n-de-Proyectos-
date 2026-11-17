@@ -39,6 +39,27 @@ export class LimiteDiarioError extends AppError {
   }
 }
 
+/**
+ * Se alcanzó el tope diario de fotos fuera de alcance (no son de Matemáticas
+ * o Razonamiento lógico de primaria). Protege contra abuso y costo de IA: a
+ * partir de aquí, cada foto fuera de alcance cuenta como un análisis normal.
+ */
+export class LimiteFueraDeAlcanceError extends AppError {
+  constructor({ fueraDeAlcanceHoy, limite, reiniciaEn }) {
+    super(
+      `Hoy ya revisamos ${limite} fotos que no eran de Matemáticas o `
+      + 'Razonamiento lógico de primaria. Para cuidar el servicio, esta se '
+      + 'contó como uno de tus análisis del día. Intenta con una foto de la '
+      + 'tarea de matemáticas de tu hijo.',
+      {
+        status: 429,
+        code: 'LIMITE_FUERA_DE_ALCANCE',
+        details: { fueraDeAlcanceHoy, limite, reiniciaEn, contadoComoAnalisis: true },
+      },
+    );
+  }
+}
+
 /** La función solicitada es exclusiva del plan Premium. */
 export class PremiumRequeridoError extends AppError {
   constructor(message = 'El historial de guías es parte del plan Premium.') {

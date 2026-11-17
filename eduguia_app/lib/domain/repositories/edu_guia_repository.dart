@@ -43,6 +43,12 @@ abstract class BaseEduGuiaRepository {
 
   Future<Tarea> obtenerTarea(String tareaId);
 
+  /// Borra una guía del historial (solo su dueño). Devuelve cuántas borró.
+  Future<int> eliminarTarea(String tareaId);
+
+  /// Borra todo el historial del papá. Devuelve cuántas guías borró.
+  Future<int> eliminarHistorial(String padreId);
+
   Future<Suscripcion> obtenerSuscripcion(String padreId);
 
   Future<Suscripcion> validarSuscripcion();

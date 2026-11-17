@@ -13,6 +13,8 @@ class ResumenUso {
     required this.restantes,
     this.reiniciaEn,
     this.totalGuias = 0,
+    this.fueraDeAlcanceHoy = 0,
+    this.limiteFueraDeAlcance = 5,
   });
 
   final String nombrePadre;
@@ -22,6 +24,10 @@ class ResumenUso {
   final int restantes;
   final DateTime? reiniciaEn;
   final int totalGuias;
+
+  /// Fotos fuera de alcance de hoy y cuántas no gastan cupo.
+  final int fueraDeAlcanceHoy;
+  final int limiteFueraDeAlcance;
 
   bool get esPremium => plan == TipoPlan.premium;
 
@@ -39,6 +45,9 @@ class ResumenUso {
           math.max(0, limite - usados),
       reiniciaEn: DateTime.tryParse(json['reiniciaEn'] as String? ?? ''),
       totalGuias: (json['totalGuias'] as num?)?.toInt() ?? 0,
+      fueraDeAlcanceHoy: (json['fueraDeAlcanceHoy'] as num?)?.toInt() ?? 0,
+      limiteFueraDeAlcance:
+          (json['limiteFueraDeAlcance'] as num?)?.toInt() ?? 5,
     );
   }
 }

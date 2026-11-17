@@ -105,6 +105,98 @@ class _HistoryViewState extends State<HistoryView> {
     }
   }
 
+  Future<void> _eliminar(Tarea tarea) async {
+    final padreId = _padreId;
+    if (padreId == null) return;
+    final confirmado = await _confirmar(
+      titulo: 'Eliminar esta guía',
+      mensaje: 'Se borrará de tu cuenta. Esta acción no se puede deshacer.',
+      accion: 'Eliminar',
+    );
+    if (confirmado != true || !mounted) return;
+
+    await _borrar(
+      padreId,
+      () => getIt<EduGuiaUseCases>().eliminarTarea(tarea.id),
+      _tareas.where((item) => item.id != tarea.id).toList(growable: false),
+      'Guía eliminada.',
+    );
+  }
+
+  Future<void> _limpiar() async {
+    final padreId = _padreId;
+    if (padreId == null) return;
+    final confirmado = await _confirmar(
+      titulo: 'Borrar historial',
+      mensaje: 'Se borrarán todas tus guías guardadas en tu cuenta. '
+          'Esta acción no se puede deshacer.',
+      accion: 'Borrar todo',
+    );
+    if (confirmado != true || !mounted) return;
+
+    await _borrar(
+      padreId,
+      () => getIt<EduGuiaUseCases>().eliminarHistorial(padreId),
+      const <Tarea>[],
+      'Historial borrado.',
+    );
+  }
+
+  /// Borra en el servidor y, si funcionó, actualiza la lista y la copia local.
+  Future<void> _borrar(
+    String padreId,
+    Future<int> Function() accion,
+    List<Tarea> restantes,
+    String mensajeExito,
+  ) async {
+    final session = context.read<SessionProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await accion();
+      try {
+        await getIt<HistorialRepository>().reemplazar(padreId, restantes);
+      } catch (_) {
+        // La copia local es opcional.
+      }
+      if (!mounted) return;
+      setState(() => _tareas = restantes);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(mensajeExito)));
+      await session.recargar();
+    } on DomainException catch (error) {
+      if (await session.manejarSesionExpirada(error)) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<bool?> _confirmar({
+    required String titulo,
+    required String mensaje,
+    required String accion,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(titulo),
+        content: Text(mensaje),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.red600),
+            child: Text(accion),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _abrir(Tarea tarea) {
     context.read<AnalysisProvider>().mostrarTarea(tarea);
     context.go('/result');
@@ -132,6 +224,18 @@ class _HistoryViewState extends State<HistoryView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   _buildEncabezado(),
+                  if (_tareas.isNotEmpty && !_desdeCache && !_cargando)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _limpiar,
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                        label: const Text('Limpiar historial'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.red600,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 20),
                   if (_desdeCache && !_cargando)
                     const Padding(
@@ -163,6 +267,7 @@ class _HistoryViewState extends State<HistoryView> {
                       _TarjetaHistorial(
                         tarea: tarea,
                         onTap: () => _abrir(tarea),
+                        onEliminar: _desdeCache ? null : () => _eliminar(tarea),
                       ),
                 ],
               ),
@@ -416,10 +521,14 @@ class _TarjetaHistorial extends StatelessWidget {
   const _TarjetaHistorial({
     required this.tarea,
     required this.onTap,
+    this.onEliminar,
   });
 
   final Tarea tarea;
   final VoidCallback onTap;
+
+  /// Null cuando no hay conexión (no se puede borrar en el servidor).
+  final VoidCallback? onEliminar;
 
   @override
   Widget build(BuildContext context) {
@@ -491,7 +600,15 @@ class _TarjetaHistorial extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right, color: AppColors.slate400),
+                if (onEliminar != null)
+                  IconButton(
+                    tooltip: 'Eliminar del historial',
+                    onPressed: onEliminar,
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    color: AppColors.slate400,
+                  )
+                else
+                  const Icon(Icons.chevron_right, color: AppColors.slate400),
               ],
             ),
           ),

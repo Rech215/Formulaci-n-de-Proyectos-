@@ -24,6 +24,12 @@ const UsoDiarioSchema = new Schema(
       min: 0,
       default: 0,
     },
+    // Fotos fuera de alcance del día (no gastan cupo hasta llegar al tope).
+    fueraDeAlcance: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
   },
   { versionKey: false },
 );

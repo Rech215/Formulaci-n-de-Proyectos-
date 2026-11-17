@@ -116,6 +116,19 @@ class ApiEduGuiaRepository implements BaseEduGuiaRepository {
   }
 
   @override
+  Future<int> eliminarTarea(String tareaId) async {
+    final datos =
+        await _api.deleteJson('/tareas/${Uri.encodeComponent(tareaId)}');
+    return (datos['eliminadas'] as num?)?.toInt() ?? 0;
+  }
+
+  @override
+  Future<int> eliminarHistorial(String padreId) async {
+    final datos = await _api.deleteJson('/tareas');
+    return (datos['eliminadas'] as num?)?.toInt() ?? 0;
+  }
+
+  @override
   Future<Suscripcion> obtenerSuscripcion(String padreId) async {
     final datos = await _api.getJson('/suscripcion');
     return _suscripcionDesde(datos['suscripcion']);

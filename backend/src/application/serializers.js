@@ -55,6 +55,8 @@ export function serializarResumen({ padre, cuota, totalGuias }) {
     ...serializarCuota(cuota),
     esPremium: cuota.plan === 'PREMIUM',
     totalGuias,
+    fueraDeAlcanceHoy: cuota.fueraDeAlcanceHoy ?? 0,
+    limiteFueraDeAlcance: cuota.limiteFueraDeAlcance,
   };
 }
 

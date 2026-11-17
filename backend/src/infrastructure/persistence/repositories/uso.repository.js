@@ -44,6 +44,29 @@ export function crearUsoRepository() {
       );
     },
 
+    /**
+     * Cuenta una foto fuera de alcance solo si sigue por debajo del tope.
+     * El documento del día ya existe porque antes se reservó el análisis.
+     */
+    async registrarFueraDeAlcance({ padreId, dia, limite }) {
+      const documento = await UsoDiarioModel.findOneAndUpdate(
+        {
+          padreId,
+          dia,
+          $or: [
+            { fueraDeAlcance: { $lt: limite } },
+            { fueraDeAlcance: { $exists: false } },
+          ],
+        },
+        { $inc: { fueraDeAlcance: 1 } },
+        { new: true },
+      );
+      if (documento) return { permitido: true, contador: documento.fueraDeAlcance };
+
+      const actual = await UsoDiarioModel.findOne({ padreId, dia });
+      return { permitido: false, contador: actual?.fueraDeAlcance ?? limite };
+    },
+
     obtener({ padreId, dia }) {
       return UsoDiarioModel.findOne({ padreId, dia });
     },

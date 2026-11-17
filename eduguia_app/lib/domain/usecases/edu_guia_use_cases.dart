@@ -92,6 +92,22 @@ class ObtenerTarea {
   Future<Tarea> call(String tareaId) => _repository.obtenerTarea(tareaId);
 }
 
+class EliminarTarea {
+  const EliminarTarea(this._repository);
+
+  final BaseEduGuiaRepository _repository;
+
+  Future<int> call(String tareaId) => _repository.eliminarTarea(tareaId);
+}
+
+class EliminarHistorial {
+  const EliminarHistorial(this._repository);
+
+  final BaseEduGuiaRepository _repository;
+
+  Future<int> call(String padreId) => _repository.eliminarHistorial(padreId);
+}
+
 class ObtenerSuscripcion {
   const ObtenerSuscripcion(this._repository);
 
@@ -150,6 +166,8 @@ class EduGuiaUseCases {
         analizarTarea = AnalizarTarea(repository),
         obtenerTareasPorPadre = ObtenerTareasPorPadre(repository),
         obtenerTarea = ObtenerTarea(repository),
+        eliminarTarea = EliminarTarea(repository),
+        eliminarHistorial = EliminarHistorial(repository),
         obtenerSuscripcion = ObtenerSuscripcion(repository),
         validarSuscripcion = ValidarSuscripcion(repository),
         actualizarPlan = ActualizarPlan(repository),
@@ -164,6 +182,8 @@ class EduGuiaUseCases {
   final AnalizarTarea analizarTarea;
   final ObtenerTareasPorPadre obtenerTareasPorPadre;
   final ObtenerTarea obtenerTarea;
+  final EliminarTarea eliminarTarea;
+  final EliminarHistorial eliminarHistorial;
   final ObtenerSuscripcion obtenerSuscripcion;
   final ValidarSuscripcion validarSuscripcion;
   final ActualizarPlan actualizarPlan;

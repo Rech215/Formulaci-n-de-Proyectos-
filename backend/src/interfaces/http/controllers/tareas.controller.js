@@ -76,6 +76,24 @@ export function crearTareasController({
       return res.json({ tarea: serializarConsulta(consulta) });
     },
 
+    /** Borra una guía del historial (solo su dueño). */
+    async eliminar(req, res) {
+      const eliminadas = await consultaRepository.eliminarPorIdYPadre(
+        req.params.tareaId,
+        req.padre._id,
+      );
+      if (eliminadas === 0) {
+        throw new NoEncontradoError('No encontramos esa guía en tu historial.');
+      }
+      return res.json({ eliminadas });
+    },
+
+    /** Borra todo el historial del papá autenticado. */
+    async eliminarTodas(req, res) {
+      const eliminadas = await consultaRepository.eliminarPorPadre(req.padre._id);
+      return res.json({ eliminadas });
+    },
+
     async resumen(req, res) {
       const totalGuias = await consultaRepository.contarPorPadre(req.padre._id);
       const resumen = await suscripcionService.resumen(req.padre, { totalGuias });

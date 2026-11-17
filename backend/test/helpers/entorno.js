@@ -76,11 +76,12 @@ export const fotoJpeg = await sharp({
 
 /**
  * @param {object} opciones
+ * @param {object} [opciones.env] Variables de entorno a sobrescribir.
  * @param {Array<string|Error|Function>} [opciones.respuestasIA] Cola de
  *   respuestas del proveedor falso. Si se vacía, responde un resultado válido.
  * @param {() => Date} [opciones.reloj] Hora simulada.
  */
-export function crearEntorno({ respuestasIA = [], reloj } = {}) {
+export function crearEntorno({ respuestasIA = [], reloj, env: envExtra = {} } = {}) {
   const repositorios = crearRepositoriosEnMemoria();
   const llamadasIA = [];
   const cola = [...respuestasIA];
@@ -100,6 +101,8 @@ export function crearEntorno({ respuestasIA = [], reloj } = {}) {
     JWT_EXPIRES_IN: '1h',
     REVENUECAT_SECRET_KEY: '',
     REVENUECAT_ENTITLEMENT_ID: 'premium',
+    MAX_FUERA_DE_ALCANCE_DIARIO: 5,
+    ...envExtra,
   };
 
   const contenedor = crearContenedor({

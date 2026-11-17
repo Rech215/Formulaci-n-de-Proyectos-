@@ -14,11 +14,12 @@ import { RESULTADO_FUERA_DE_ALCANCE, crearGuiaValida } from './helpers/entorno.j
  * Servicio con un proveedor de IA falso y el validador real.
  * @param {Array<string|Error>} respuestas Cola de respuestas de la IA.
  */
-function crearServicio(respuestas) {
+function crearServicio(respuestas, { topeFueraDeAlcanceAlcanzado = false } = {}) {
   const cola = [...respuestas];
   const estado = {
     reservas: 0,
     liberaciones: 0,
+    fueraDeAlcance: 0,
     guardado: null,
     llamadas: [],
     buffersSaneados: [],
@@ -32,6 +33,12 @@ function crearServicio(respuestas) {
       },
       async liberarConsulta() {
         estado.liberaciones += 1;
+      },
+      async registrarFueraDeAlcance() {
+        if (topeFueraDeAlcanceAlcanzado) {
+          throw new AppError('Tope alcanzado', { status: 429, code: 'LIMITE_FUERA_DE_ALCANCE' });
+        }
+        estado.fueraDeAlcance += 1;
       },
     },
     consultaRepository: {
@@ -146,7 +153,19 @@ describe('tarea.service con un proveedor de IA falso', () => {
     assert.match(resultado.guia.mensaje, /Español/);
     assert.equal(estado.guardado, null);
     assert.equal(estado.liberaciones, 1);
+    assert.equal(estado.fueraDeAlcance, 1);
     assert.equal(estado.llamadas.length, 1);
+  });
+
+  test('pasado el tope de fuera de alcance: 429 y el intento sí cuenta (no se libera)', async () => {
+    const { service, estado } = crearServicio(
+      [json(RESULTADO_FUERA_DE_ALCANCE)],
+      { topeFueraDeAlcanceAlcanzado: true },
+    );
+
+    await assert.rejects(analizar(service), (error) => error.code === 'LIMITE_FUERA_DE_ALCANCE');
+    assert.equal(estado.liberaciones, 0);
+    assert.equal(estado.guardado, null);
   });
 
   test('si el proveedor falla o se agota el tiempo, libera el cupo y no reintenta el contenido', async () => {

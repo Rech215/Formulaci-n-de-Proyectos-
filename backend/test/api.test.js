@@ -356,6 +356,50 @@ describe('Analizar tarea', () => {
     assert.equal(respuesta.body.suscripcion.usadosHoy, 0);
   });
 
+  test('tope de fuera de alcance: la 6ª del día responde LIMITE_FUERA_DE_ALCANCE y cuenta como análisis', async () => {
+    const fuera = JSON.stringify(RESULTADO_FUERA_DE_ALCANCE);
+    const { app } = crearEntorno({ respuestasIA: Array(6).fill(fuera) });
+    const { token } = await registrarPadre(app);
+
+    for (let i = 1; i <= 5; i += 1) {
+      const respuesta = await analizar(app, token);
+      assert.equal(respuesta.status, 200, `fuera de alcance ${i}`);
+      assert.equal(respuesta.body.suscripcion.usadosHoy, 0);
+    }
+
+    const sexta = await analizar(app, token);
+    assert.equal(sexta.status, 429);
+    assert.equal(sexta.body.error.code, 'LIMITE_FUERA_DE_ALCANCE');
+    assert.equal(sexta.body.error.details.limite, 5);
+    assert.equal(sexta.body.error.details.fueraDeAlcanceHoy, 5);
+    assert.equal(sexta.body.error.details.contadoComoAnalisis, true);
+    assert.match(sexta.body.error.message, /matemáticas/i);
+
+    const resumen = await conToken(request(app).get('/api/resumen'), token);
+    assert.equal(resumen.body.resumen.usadosHoy, 1);
+    assert.equal(resumen.body.resumen.fueraDeAlcanceHoy, 5);
+    assert.equal(resumen.body.resumen.limiteFueraDeAlcance, 5);
+
+    // Una tarea de matemáticas sigue funcionando con el cupo restante.
+    const valida = await analizar(app, token);
+    assert.equal(valida.status, 201);
+    assert.equal(valida.body.suscripcion.usadosHoy, 2);
+  });
+
+  test('el tope de fuera de alcance es configurable (MAX_FUERA_DE_ALCANCE_DIARIO)', async () => {
+    const fuera = JSON.stringify(RESULTADO_FUERA_DE_ALCANCE);
+    const { app } = crearEntorno({
+      respuestasIA: [fuera, fuera],
+      env: { MAX_FUERA_DE_ALCANCE_DIARIO: 1 },
+    });
+    const { token } = await registrarPadre(app);
+
+    assert.equal((await analizar(app, token)).status, 200);
+    const segunda = await analizar(app, token);
+    assert.equal(segunda.status, 429);
+    assert.equal(segunda.body.error.details.limite, 1);
+  });
+
   test('fuera de alcance tampoco cuenta para el límite: tras dos avisos aún hay 2 análisis', async () => {
     const fuera = JSON.stringify(RESULTADO_FUERA_DE_ALCANCE);
     const { app } = crearEntorno({ respuestasIA: [fuera, fuera] });
@@ -377,6 +421,66 @@ describe('Analizar tarea', () => {
     const texto = JSON.stringify(consulta);
     assert.equal(/imagen|buffer|nombreHijo|edad/i.test(Object.keys(consulta).join(',')), false);
     assert.equal(texto.includes(fotoJpeg.toString('base64').slice(0, 40)), false);
+  });
+});
+
+describe('Borrar guías', () => {
+  test('DELETE /tareas/:id borra solo la guía del dueño', async () => {
+    const { app, repositorios } = crearEntorno();
+    const duena = await registrarPadre(app);
+    await hacerPremium(repositorios, duena.padreId);
+    const otro = await registrarPadre(app);
+
+    const guia = (await analizar(app, duena.token)).body.tarea;
+
+    const ajeno = await conToken(request(app).delete(`/api/tareas/${guia.id}`), otro.token);
+    assert.equal(ajeno.status, 404);
+    assert.equal(await repositorios.consultaRepository.contarPorPadre(duena.padreId), 1);
+
+    const sinToken = await request(app).delete(`/api/tareas/${guia.id}`);
+    assert.equal(sinToken.status, 401);
+
+    const propio = await conToken(request(app).delete(`/api/tareas/${guia.id}`), duena.token);
+    assert.equal(propio.status, 200);
+    assert.equal(propio.body.eliminadas, 1);
+
+    const otraVez = await conToken(request(app).delete(`/api/tareas/${guia.id}`), duena.token);
+    assert.equal(otraVez.status, 404);
+
+    const idInvalido = await conToken(request(app).delete('/api/tareas/no-es-id'), duena.token);
+    assert.equal(idInvalido.status, 404);
+
+    const lista = await conToken(request(app).get('/api/tareas'), duena.token);
+    assert.equal(lista.body.tareas.length, 0);
+  });
+
+  test('DELETE /tareas borra todo el historial del dueño y no el de otros', async () => {
+    const { app, repositorios } = crearEntorno();
+    const duena = await registrarPadre(app);
+    await hacerPremium(repositorios, duena.padreId);
+    const otro = await registrarPadre(app);
+    await hacerPremium(repositorios, otro.padreId);
+
+    await analizar(app, duena.token);
+    await analizar(app, duena.token);
+    await analizar(app, otro.token);
+
+    const respuesta = await conToken(request(app).delete('/api/tareas'), duena.token);
+    assert.equal(respuesta.status, 200);
+    assert.equal(respuesta.body.eliminadas, 2);
+    assert.equal(await repositorios.consultaRepository.contarPorPadre(duena.padreId), 0);
+    assert.equal(await repositorios.consultaRepository.contarPorPadre(otro.padreId), 1);
+  });
+
+  test('un papá gratuito también puede borrar sus guías (son sus datos)', async () => {
+    const { app, repositorios } = crearEntorno();
+    const { token, padreId } = await registrarPadre(app);
+    await analizar(app, token);
+
+    const respuesta = await conToken(request(app).delete('/api/tareas'), token);
+    assert.equal(respuesta.status, 200);
+    assert.equal(respuesta.body.eliminadas, 1);
+    assert.equal(await repositorios.consultaRepository.contarPorPadre(padreId), 0);
   });
 });
 

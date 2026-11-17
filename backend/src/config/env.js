@@ -20,6 +20,8 @@ const envSchema = z.object({
   // un reintento), así que este valor debe quedar por debajo de ~40 s.
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   MAX_IMAGE_MB: z.coerce.number().positive().default(10),
+  // Fotos fuera de alcance por día que no gastan cupo (anti-abuso).
+  MAX_FUERA_DE_ALCANCE_DIARIO: z.coerce.number().int().min(0).default(5),
   REVENUECAT_SECRET_KEY: z.string().optional().default(''),
   REVENUECAT_ENTITLEMENT_ID: z.string().default('premium'),
   REVENUECAT_WEBHOOK_SECRET: z.string().optional().default(''),

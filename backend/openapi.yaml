@@ -129,6 +129,11 @@ paths:
         Si la foto no es de Matemáticas o Razonamiento lógico de 1° a 6° de
         primaria, responde **200** con `tarea.fueraDeAlcance: true` y un
         `mensaje` amable: no se guarda y no gasta cupo.
+
+        Tope anti-abuso: solo MAX_FUERA_DE_ALCANCE_DIARIO (5 por defecto)
+        fotos fuera de alcance al día no gastan cupo. A partir de la
+        siguiente, responde 429 `LIMITE_FUERA_DE_ALCANCE` y el intento sí
+        cuenta como un análisis del día.
       security:
         - bearerAuth: []
       requestBody:
@@ -220,6 +225,21 @@ paths:
           $ref: '#/components/responses/NoAutorizado'
         '403':
           $ref: '#/components/responses/PremiumRequerido'
+    delete:
+      tags: [Tareas]
+      summary: Borra todo el historial de guías del papá
+      description: Siempre permitido al dueño, tenga o no Premium.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Guías borradas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Eliminadas'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
   /tareas/{tareaId}:
     get:
       tags: [Tareas]
@@ -247,6 +267,29 @@ paths:
           $ref: '#/components/responses/NoAutorizado'
         '403':
           $ref: '#/components/responses/PremiumRequerido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Tareas]
+      summary: Borra una guía del historial
+      description: Solo el dueño puede borrarla; si no es suya responde 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tareaId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Guía borrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Eliminadas'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
         '404':
           $ref: '#/components/responses/NoEncontrado'
   /resumen:
@@ -426,12 +469,15 @@ components:
             $ref: '#/components/schemas/Error'
     LimiteDiario:
       description: |
-        Se agotaron los análisis de hoy (code: LIMITE_DIARIO), o el límite
-        anti-abuso por IP (code: DEMASIADOS_ANALISIS).
+        Se agotaron los análisis de hoy (code: LIMITE_DIARIO), se pasó el
+        tope diario de fotos fuera de alcance (code: LIMITE_FUERA_DE_ALCANCE),
+        o el límite anti-abuso por IP (code: DEMASIADOS_ANALISIS).
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ErrorLimiteDiario'
+            oneOf:
+              - $ref: '#/components/schemas/ErrorLimiteDiario'
+              - $ref: '#/components/schemas/ErrorLimiteFueraDeAlcance'
     PremiumRequerido:
       description: 'Función exclusiva de Premium (code: PREMIUM_REQUERIDO)'
       content:
@@ -505,6 +551,42 @@ components:
                   type: string
                   format: date-time
                   description: Próxima medianoche de America/Mexico_City (UTC).
+    ErrorLimiteFueraDeAlcance:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              example: LIMITE_FUERA_DE_ALCANCE
+            message:
+              type: string
+            details:
+              type: object
+              required: [fueraDeAlcanceHoy, limite, reiniciaEn, contadoComoAnalisis]
+              properties:
+                fueraDeAlcanceHoy:
+                  type: integer
+                  example: 5
+                limite:
+                  type: integer
+                  example: 5
+                reiniciaEn:
+                  type: string
+                  format: date-time
+                contadoComoAnalisis:
+                  type: boolean
+                  example: true
+    Eliminadas:
+      type: object
+      required: [eliminadas]
+      properties:
+        eliminadas:
+          type: integer
+          minimum: 0
     RegistroRequest:
       type: object
       additionalProperties: false
@@ -708,3 +790,10 @@ components:
               type: integer
               minimum: 0
               description: Guías guardadas en total (solo visibles para Premium).
+            fueraDeAlcanceHoy:
+              type: integer
+              minimum: 0
+            limiteFueraDeAlcance:
+              type: integer
+              minimum: 0
+              description: Fotos fuera de alcance por día que no gastan cupo.

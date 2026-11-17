@@ -50,6 +50,7 @@ export function crearContenedor({
     suscripcionRepository,
     usoRepository,
     reloj,
+    limiteFueraDeAlcance: env.MAX_FUERA_DE_ALCANCE_DIARIO,
   });
 
   const tareaService = crearTareaService({

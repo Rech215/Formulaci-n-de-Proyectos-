@@ -13,6 +13,9 @@ export const LIMITE_DIARIO = Object.freeze({
   [PLAN_PREMIUM]: 10,
 });
 
+/** Fotos fuera de alcance gratuitas por día (configurable con env). */
+export const LIMITE_FUERA_DE_ALCANCE_PREDETERMINADO = 5;
+
 /** El día de uso se corta a medianoche de la Ciudad de México. */
 export const ZONA_HORARIA = 'America/Mexico_City';
 

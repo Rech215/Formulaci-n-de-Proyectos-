@@ -128,24 +128,39 @@ export function crearRepositoriosEnMemoria() {
     },
   };
 
+  const usoDe = (padreId, dia) => {
+    const id = `${clave(padreId)}|${dia}`;
+    if (!usos.has(id)) {
+      usos.set(id, { padreId: clave(padreId), dia, contador: 0, fueraDeAlcance: 0 });
+    }
+    return usos.get(id);
+  };
+
   const usoRepository = {
     async reservar({ padreId, dia, limite }) {
-      const id = `${clave(padreId)}|${dia}`;
-      const contador = usos.get(id) ?? 0;
-      if (contador >= limite) return { permitido: false, contador };
-      usos.set(id, contador + 1);
-      return { permitido: true, contador: contador + 1 };
+      const uso = usoDe(padreId, dia);
+      if (uso.contador >= limite) return { permitido: false, contador: uso.contador };
+      uso.contador += 1;
+      return { permitido: true, contador: uso.contador };
     },
 
     async liberar({ padreId, dia }) {
-      const id = `${clave(padreId)}|${dia}`;
-      const contador = usos.get(id) ?? 0;
-      if (contador > 0) usos.set(id, contador - 1);
+      const uso = usoDe(padreId, dia);
+      if (uso.contador > 0) uso.contador -= 1;
+    },
+
+    async registrarFueraDeAlcance({ padreId, dia, limite }) {
+      const uso = usoDe(padreId, dia);
+      if (uso.fueraDeAlcance >= limite) {
+        return { permitido: false, contador: uso.fueraDeAlcance };
+      }
+      uso.fueraDeAlcance += 1;
+      return { permitido: true, contador: uso.fueraDeAlcance };
     },
 
     async obtener({ padreId, dia }) {
-      const contador = usos.get(`${clave(padreId)}|${dia}`);
-      return contador === undefined ? null : { padreId: clave(padreId), dia, contador };
+      const uso = usos.get(`${clave(padreId)}|${dia}`);
+      return uso ? { ...uso } : null;
     },
   };
 
@@ -178,6 +193,24 @@ export function crearRepositoriosEnMemoria() {
     async contarPorPadre(padreId) {
       return [...consultas.values()]
         .filter((consulta) => consulta.padreId === clave(padreId)).length;
+    },
+
+    async eliminarPorIdYPadre(consultaId, padreId) {
+      const consulta = consultas.get(clave(consultaId));
+      if (!consulta || consulta.padreId !== clave(padreId)) return 0;
+      consultas.delete(clave(consultaId));
+      return 1;
+    },
+
+    async eliminarPorPadre(padreId) {
+      let eliminadas = 0;
+      for (const [id, consulta] of consultas) {
+        if (consulta.padreId === clave(padreId)) {
+          consultas.delete(id);
+          eliminadas += 1;
+        }
+      }
+      return eliminadas;
     },
   };
 

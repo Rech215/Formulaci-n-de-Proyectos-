@@ -95,7 +95,14 @@ export function crearTareaService({
             });
 
             if (guia.fueraDeAlcance) {
-              // No se guarda y no gasta cupo (la reserva se libera abajo).
+              try {
+                // Hasta el tope diario no gasta cupo (la reserva se libera abajo).
+                await suscripcionService.registrarFueraDeAlcance(reserva);
+              } catch (error) {
+                // Pasado el tope, cuenta como análisis normal (anti-abuso).
+                if (error?.code === 'LIMITE_FUERA_DE_ALCANCE') cobrado = true;
+                throw error;
+              }
               return { fueraDeAlcance: true, guia };
             }
 

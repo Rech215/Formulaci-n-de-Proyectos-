@@ -26,5 +26,9 @@ export function crearTareasRoutes({
   router.get('/', requierePremium, asyncHandler(controller.listar));
   router.get('/:tareaId', requierePremium, asyncHandler(controller.obtener));
 
+  // Borrar guías: siempre permitido al dueño, tenga o no Premium (son sus datos).
+  router.delete('/', asyncHandler(controller.eliminarTodas));
+  router.delete('/:tareaId', asyncHandler(controller.eliminar));
+
   return router;
 }

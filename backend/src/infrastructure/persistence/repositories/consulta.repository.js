@@ -24,5 +24,17 @@ export function crearConsultaRepository() {
     contarPorPadre(padreId) {
       return ConsultaModel.countDocuments({ padreId });
     },
+
+    /** Borra una guía solo si pertenece al papá. Devuelve cuántas se borraron. */
+    async eliminarPorIdYPadre(consultaId, padreId) {
+      if (!OBJECT_ID.test(String(consultaId))) return 0;
+      const { deletedCount } = await ConsultaModel.deleteOne({ _id: consultaId, padreId });
+      return deletedCount ?? 0;
+    },
+
+    async eliminarPorPadre(padreId) {
+      const { deletedCount } = await ConsultaModel.deleteMany({ padreId });
+      return deletedCount ?? 0;
+    },
   };
 }
