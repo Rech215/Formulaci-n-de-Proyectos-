@@ -75,4 +75,41 @@ void main() {
     expect(analysisProvider.estado, EstadoAnalisis.inactivo);
     expect(analysisProvider.tareaActual, isNull);
   });
+
+  test('fuera de alcance: completa con el aviso y no gasta cupo', () async {
+    final repo = InMemoryEduGuiaRepository();
+    final provider = AnalysisProvider(useCases: EduGuiaUseCases(repo));
+    final padre = await repo.registrarPadre(
+      nombre: 'Carlos',
+      correo: 'fuera@mail.com',
+      password: 'secreto123',
+    );
+
+    await provider.analizarTarea(padreId: padre.id, imagenPath: 'fuera_de_alcance.jpg');
+
+    expect(provider.estado, EstadoAnalisis.completado);
+    expect(provider.tareaActual!.fueraDeAlcance, isTrue);
+    expect(provider.tareaActual!.mensaje, contains('Matemáticas'));
+    expect((await repo.obtenerResumenUso(padre.id)).usadosHoy, 0);
+  });
+
+  test('pasado el tope de fuera de alcance termina en LIMITE_FUERA_DE_ALCANCE', () async {
+    final repo = InMemoryEduGuiaRepository(limiteFueraDeAlcance: 1);
+    final provider = AnalysisProvider(useCases: EduGuiaUseCases(repo));
+    final padre = await repo.registrarPadre(
+      nombre: 'Carlos',
+      correo: 'tope@mail.com',
+      password: 'secreto123',
+    );
+
+    await provider.analizarTarea(padreId: padre.id, imagenPath: 'fuera1.jpg');
+    await provider.analizarTarea(padreId: padre.id, imagenPath: 'fuera2.jpg');
+
+    expect(provider.estado, EstadoAnalisis.error);
+    expect(
+      (provider.errorExcepcion! as ServerException).code,
+      'LIMITE_FUERA_DE_ALCANCE',
+    );
+    expect((await repo.obtenerResumenUso(padre.id)).usadosHoy, 1);
+  });
 }

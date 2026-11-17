@@ -1,5 +1,6 @@
 import 'package:eduguia_app/core/errors/network_exceptions.dart';
 import 'package:eduguia_app/data/repositories/in_memory_edu_guia_repository.dart';
+import 'package:eduguia_app/data/repositories/mock_edu_guia_repository.dart';
 import 'package:eduguia_app/domain/entities/suscripcion.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -109,5 +110,41 @@ void main() {
       () => repo.obtenerTareasPorPadre(padre.id),
       throwsA(isA<ServerException>()),
     );
+  });
+
+  test('borra una guía o todo el historial del dueño', () async {
+    final padre = await repo.registrarPadre(
+      nombre: 'Laura',
+      correo: 'borrar@mail.com',
+      password: 'secreto123',
+    );
+    await repo.actualizarPlan(padre.id, TipoPlan.premium);
+    final primera = await repo.analizarTarea(padreId: padre.id, imagenPath: 'a.jpg');
+    await repo.analizarTarea(padreId: padre.id, imagenPath: 'b.jpg');
+
+    expect(await repo.eliminarTarea(primera.id), 1);
+    expect(() => repo.eliminarTarea(primera.id), throwsA(isA<ServerException>()));
+    expect(await repo.eliminarHistorial(padre.id), 1);
+    expect(await repo.obtenerTareasPorPadre(padre.id), isEmpty);
+  });
+
+  test('el mock simula una foto fuera de alcance en la 2.ª foto', () async {
+    final mock = MockEduGuiaRepository(
+      latenciaRed: Duration.zero,
+      latenciaAnalisis: Duration.zero,
+    );
+    final padre = await mock.registrarPadre(
+      nombre: 'Laura',
+      correo: 'mock@mail.com',
+      password: 'secreto123',
+    );
+    await mock.actualizarPlan(padre.id, TipoPlan.premium);
+
+    final resultados = <bool>[
+      for (var i = 0; i < 3; i++)
+        (await mock.analizarTarea(padreId: padre.id, imagenPath: 'foto.jpg')).fueraDeAlcance,
+    ];
+    expect(resultados, <bool>[false, true, false]);
+    expect((await mock.obtenerResumenUso(padre.id)).usadosHoy, 2);
   });
 }

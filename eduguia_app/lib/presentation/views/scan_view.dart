@@ -282,22 +282,24 @@ class _ScanViewState extends State<ScanView> {
                         : AppColors.yellow600,
               ),
               const SizedBox(width: 6),
-              Text(
-                !session.puedeEscanearHoy
-                    ? 'Límite de hoy alcanzado'
-                    : session.esPremium
-                        ? '10 escaneos al día · quedan '
-                            '${session.escaneosRestantesHoy}'
-                        : '2 escaneos al día · quedan '
-                            '${session.escaneosRestantesHoy}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: !session.puedeEscanearHoy
-                      ? AppColors.red600
+              Flexible(
+                child: Text(
+                  !session.puedeEscanearHoy
+                      ? 'Límite de hoy alcanzado'
                       : session.esPremium
-                          ? AppColors.brand700
-                          : AppColors.yellow600,
+                          ? '10 escaneos al día · quedan '
+                              '${session.escaneosRestantesHoy}'
+                          : '2 escaneos al día · quedan '
+                              '${session.escaneosRestantesHoy}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: !session.puedeEscanearHoy
+                        ? AppColors.red600
+                        : session.esPremium
+                            ? AppColors.brand700
+                            : AppColors.yellow600,
+                  ),
                 ),
               ),
             ],

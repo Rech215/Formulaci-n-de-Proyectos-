@@ -81,6 +81,10 @@ npm run check      # verificación de sintaxis
 npm audit          # dependencias
 ```
 
+La primera vez, `npm test` descarga un binario de MongoDB para las pruebas de
+integración (`mongodb-memory-server`, varios cientos de MB) y lo guarda en
+`backend/node_modules/.cache/`. Las demás pruebas usan repositorios en memoria.
+
 Probar la IA real con una foto (opcional, requiere `GEMINI_API_KEY`; no usa
 MongoDB y no guarda la foto):
 
@@ -119,8 +123,8 @@ flutter run --dart-define=EDUGUIA_USAR_MOCK=true
 
 Modo simulado (`USE_MOCKS=true`): aplica las mismas reglas que el servidor
 (contraseña de 8+ caracteres, 2/10 análisis al día, historial solo Premium,
-tope de fotos fuera de alcance). La 3.ª foto de cada sesión simulada se trata
-como "fuera de alcance" para poder ver ese aviso. Nada se conserva al cerrar la
+tope de fotos fuera de alcance). La 2.ª foto de cada tres en una sesión simulada
+se trata como "fuera de alcance" (no gasta cupo) para poder ver ese aviso. Nada se conserva al cerrar la
 app.
 
 Compras con RevenueCat (sin estas llaves se usa el pago simulado):

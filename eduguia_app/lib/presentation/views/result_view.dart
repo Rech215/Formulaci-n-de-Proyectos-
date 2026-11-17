@@ -462,11 +462,12 @@ class _Ejercicio extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: AppColors.slate50,
+      child: Material(
+        color: AppColors.slate50,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.slate200),
+          side: const BorderSide(color: AppColors.slate200),
         ),
         child: Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -525,12 +526,14 @@ class _Subtitulo extends StatelessWidget {
         children: <Widget>[
           Icon(icono, size: 16, color: AppColors.slate500),
           const SizedBox(width: 6),
-          Text(
-            texto,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-              color: AppColors.slate600,
+          Flexible(
+            child: Text(
+              texto,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: AppColors.slate600,
+              ),
             ),
           ),
         ],

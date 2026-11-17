@@ -9,9 +9,10 @@ import 'in_memory_edu_guia_repository.dart';
 /// breve para que se vean los estados de carga. No hay sesión ni datos
 /// persistentes entre aperturas.
 ///
-/// Para probar el aviso de "fuera de alcance" sin backend, la 3.ª foto de
-/// cada sesión simulada (y cualquier foto con "fuera" en el nombre) se trata
-/// como si fuera de otra materia.
+/// Para probar el aviso de "fuera de alcance" sin backend, la 2.ª foto de
+/// cada tres en la sesión simulada (2.ª, 5.ª, 8.ª…) y cualquier foto con
+/// "fuera" en el nombre se tratan como si fueran de otra materia. Así se ve
+/// también con el plan gratuito (la 3.ª foto la frena el límite diario).
 class MockEduGuiaRepository extends InMemoryEduGuiaRepository {
   MockEduGuiaRepository({
     this.latenciaRed = const Duration(milliseconds: 800),
@@ -24,7 +25,7 @@ class MockEduGuiaRepository extends InMemoryEduGuiaRepository {
 
   @override
   bool esFotoFueraDeAlcance(String imagenPath) =>
-      super.esFotoFueraDeAlcance(imagenPath) || _fotosAnalizadas % 3 == 0;
+      super.esFotoFueraDeAlcance(imagenPath) || _fotosAnalizadas % 3 == 2;
 
   @override
   Future<Padre> registrarPadre({

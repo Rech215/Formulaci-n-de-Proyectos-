@@ -52,6 +52,5 @@ const PadreSchema = new Schema(
   },
 );
 
-PadreSchema.index({ correo: 1 }, { unique: true });
 
 export const PadreModel = model('Padre', PadreSchema);
