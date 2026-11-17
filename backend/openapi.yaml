@@ -121,6 +121,14 @@ paths:
       description: |
         Reserva un análisis del cupo diario antes de llamar a la IA. Si el
         análisis falla, la reserva se libera y no se cobra.
+
+        La IA nunca da la respuesta final de los ejercicios de la foto. Si la
+        guía revela una respuesta (o viene incompleta) se reintenta una vez con
+        una instrucción más estricta; si vuelve a fallar responde 502.
+
+        Si la foto no es de Matemáticas o Razonamiento lógico de 1° a 6° de
+        primaria, responde **200** con `tarea.fueraDeAlcance: true` y un
+        `mensaje` amable: no se guarda y no gasta cupo.
       security:
         - bearerAuth: []
       requestBody:
@@ -141,6 +149,20 @@ paths:
                   enum: ['1', '2', '3', '4', '5', '6']
                   description: Grado de primaria de la tarea (opcional).
       responses:
+        '200':
+          description: Foto fuera de alcance (no se guarda ni gasta cupo)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalisisResponse'
+              example:
+                tarea:
+                  id: null
+                  fueraDeAlcance: true
+                  mensaje: Esta foto parece ser de Español. Por ahora EduGuía solo ayuda con tareas de Matemáticas y Razonamiento lógico de 1° a 6° de primaria.
+                  materia: Español
+                  tema: ''
+                  ejercicios: []
         '201':
           description: Guía generada y guardada
           content:
@@ -564,31 +586,87 @@ components:
           $ref: '#/components/schemas/Suscripcion'
     Tarea:
       type: object
-      description: Guía pedagógica. No contiene la foto ni datos del niño.
-      required: [id, estado, gradoEscolar, materia, temaDetectado, metodoSEP, preguntasGuia, fechaCreacion]
+      description: |
+        Guía pedagógica. No contiene la foto ni datos del niño. Si
+        `fueraDeAlcance` es true, `id` es null, la guía no se guardó y solo
+        se debe mostrar `mensaje`.
+      required: [id, estado, fechaCreacion, gradoEscolar, fueraDeAlcance, mensaje, materia, tema, gradoEstimado, paraElPapa, ejemploParecido, ejercicios, paraElNino]
       properties:
         id:
           type: string
+          nullable: true
         estado:
           type: string
           enum: [COMPLETADA, ERROR]
+        fechaCreacion:
+          type: string
+          format: date-time
         gradoEscolar:
           type: string
           nullable: true
           enum: ['1', '2', '3', '4', '5', '6', null]
+          description: Grado que eligió el papá (opcional).
+        fueraDeAlcance:
+          type: boolean
+        mensaje:
+          type: string
+          description: Presentación de la guía o aviso amable si está fuera de alcance.
         materia:
           type: string
-        temaDetectado:
+          example: Matemáticas
+          description: '"Matemáticas", "Razonamiento lógico" u otra materia detectada.'
+        tema:
           type: string
-        metodoSEP:
+          example: Sumas con transformación (llevar)
+        gradoEstimado:
           type: string
-        preguntasGuia:
+          example: 2° de primaria
+        paraElPapa:
+          type: object
+          required: [queEstaAprendiendo, comoLoEnsenaLaEscuela, erroresComunes]
+          properties:
+            queEstaAprendiendo:
+              type: string
+            comoLoEnsenaLaEscuela:
+              type: string
+            erroresComunes:
+              type: array
+              items:
+                type: string
+        ejemploParecido:
+          type: object
+          description: Ejercicio parecido, con OTROS números, resuelto paso a paso.
+          required: [planteamiento, pasos]
+          properties:
+            planteamiento:
+              type: string
+            pasos:
+              type: array
+              items:
+                type: string
+        ejercicios:
           type: array
+          maxItems: 5
+          description: Ejercicios de la foto. Nunca incluyen su respuesta.
           items:
-            type: string
-        fechaCreacion:
+            type: object
+            required: [queSePide, pistas, preguntasGuia]
+            properties:
+              queSePide:
+                type: string
+              pistas:
+                type: array
+                items:
+                  type: string
+              preguntasGuia:
+                type: array
+                minItems: 3
+                maxItems: 3
+                items:
+                  type: string
+        paraElNino:
           type: string
-          format: date-time
+          description: Mensaje breve y motivador dirigido al niño.
     Suscripcion:
       allOf:
         - $ref: '#/components/schemas/Cuota'

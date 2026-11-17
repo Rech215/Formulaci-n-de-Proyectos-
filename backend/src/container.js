@@ -60,6 +60,7 @@ export function crearContenedor({
     construirPromptUsuario,
     parsearResultadoIA,
     sanearImagen,
+    logger,
   });
 
   const revenueCatClient = crearRevenueCatClient({

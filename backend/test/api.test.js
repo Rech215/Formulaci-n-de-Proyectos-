@@ -5,8 +5,10 @@ import request from 'supertest';
 
 import { AppError } from '../src/domain/errors.js';
 import {
+  RESULTADO_FUERA_DE_ALCANCE,
   analizar,
   crearEntorno,
+  crearGuiaValida,
   fotoJpeg,
   hacerPremium,
   registrarPadre,
@@ -143,7 +145,7 @@ describe('Registro, login y perfil', () => {
 });
 
 describe('Analizar tarea', () => {
-  test('analiza sin datos del niño y descuenta un análisis', async () => {
+  test('analiza sin datos del niño, devuelve la guía y descuenta un análisis', async () => {
     const { app, llamadasIA } = crearEntorno();
     const { token } = await registrarPadre(app);
 
@@ -151,8 +153,18 @@ describe('Analizar tarea', () => {
 
     assert.equal(respuesta.status, 201);
     const { tarea, suscripcion } = respuesta.body;
+    assert.ok(tarea.id);
+    assert.equal(tarea.fueraDeAlcance, false);
     assert.equal(tarea.materia, 'Matemáticas');
+    assert.equal(tarea.tema, 'Sumas con transformación (llevar)');
     assert.equal(tarea.gradoEscolar, '3');
+    assert.ok(tarea.paraElPapa.queEstaAprendiendo);
+    assert.ok(tarea.paraElPapa.comoLoEnsenaLaEscuela);
+    assert.equal(tarea.paraElPapa.erroresComunes.length, 2);
+    assert.ok(tarea.ejemploParecido.planteamiento);
+    assert.equal(tarea.ejercicios.length, 2);
+    assert.equal(tarea.ejercicios[0].preguntasGuia.length, 3);
+    assert.ok(tarea.paraElNino);
     assert.equal('nombreHijo' in tarea, false);
     assert.equal('imagenUrl' in tarea, false);
     assert.equal(suscripcion.usadosHoy, 1);
@@ -272,16 +284,88 @@ describe('Analizar tarea', () => {
     assert.equal(resumen.body.resumen.usadosHoy, 0);
   });
 
-  test('si la IA devuelve JSON roto, responde 502 y no gasta el análisis', async () => {
-    const { app } = crearEntorno({ respuestasIA: ['esto no es json'] });
+  test('si la IA devuelve JSON roto dos veces, responde 502 y no gasta el análisis', async () => {
+    const { app, llamadasIA } = crearEntorno({ respuestasIA: ['esto no es json', '{"roto": '] });
     const { token } = await registrarPadre(app);
 
     const respuesta = await analizar(app, token);
     assert.equal(respuesta.status, 502);
     assert.equal(respuesta.body.error.code, 'RESPUESTA_IA_INVALIDA');
+    assert.equal(llamadasIA.length, 2);
 
     const resumen = await conToken(request(app).get('/api/resumen'), token);
     assert.equal(resumen.body.resumen.usadosHoy, 0);
+  });
+
+  test('una fuga de respuesta se reintenta una vez con instrucción estricta', async () => {
+    const conFuga = crearGuiaValida({ paraElNino: 'La respuesta es 85, ¡bien hecho!' });
+    const { app, llamadasIA } = crearEntorno({ respuestasIA: [JSON.stringify(conFuga)] });
+    const { token } = await registrarPadre(app);
+
+    const respuesta = await analizar(app, token);
+    assert.equal(respuesta.status, 201);
+    assert.equal(llamadasIA.length, 2);
+    assert.doesNotMatch(llamadasIA[0].systemPrompt, /RESPUESTA ANTERIOR FUE RECHAZADA/);
+    assert.match(llamadasIA[1].systemPrompt, /RESPUESTA ANTERIOR FUE RECHAZADA/);
+    assert.equal(respuesta.body.suscripcion.usadosHoy, 1);
+  });
+
+  test('si la fuga se repite, responde 502 RESPUESTA_IA_NO_PERMITIDA sin cobrar', async () => {
+    const conFuga = JSON.stringify(crearGuiaValida({ mensaje: 'El resultado es 85.' }));
+    const { app, repositorios } = crearEntorno({ respuestasIA: [conFuga, conFuga] });
+    const { token, padreId } = await registrarPadre(app);
+
+    const respuesta = await analizar(app, token);
+    assert.equal(respuesta.status, 502);
+    assert.equal(respuesta.body.error.code, 'RESPUESTA_IA_NO_PERMITIDA');
+    assert.equal(JSON.stringify(respuesta.body).includes('85'), false);
+
+    const resumen = await conToken(request(app).get('/api/resumen'), token);
+    assert.equal(resumen.body.resumen.usadosHoy, 0);
+    assert.equal(await repositorios.consultaRepository.contarPorPadre(padreId), 0);
+  });
+
+  test('fuera de alcance: responde 200 con un aviso amable, no gasta cupo ni se guarda', async () => {
+    const { app, repositorios } = crearEntorno({
+      respuestasIA: [JSON.stringify(RESULTADO_FUERA_DE_ALCANCE)],
+    });
+    const { token, padreId } = await registrarPadre(app);
+    await hacerPremium(repositorios, padreId);
+
+    const respuesta = await analizar(app, token, { gradoEscolar: '3' });
+    assert.equal(respuesta.status, 200);
+    assert.equal(respuesta.body.tarea.fueraDeAlcance, true);
+    assert.equal(respuesta.body.tarea.id, null);
+    assert.match(respuesta.body.tarea.mensaje, /Matemáticas/);
+    assert.deepEqual(respuesta.body.tarea.ejercicios, []);
+    assert.equal(respuesta.body.suscripcion.usadosHoy, 0);
+
+    const historial = await conToken(request(app).get('/api/tareas'), token);
+    assert.equal(historial.status, 200);
+    assert.equal(historial.body.tareas.length, 0);
+  });
+
+  test('si la IA marca en alcance una tarea de otra materia, el servidor la trata como fuera de alcance', async () => {
+    const otraMateria = crearGuiaValida({ materia: 'Ciencias Naturales' });
+    const { app } = crearEntorno({ respuestasIA: [JSON.stringify(otraMateria)] });
+    const { token } = await registrarPadre(app);
+
+    const respuesta = await analizar(app, token);
+    assert.equal(respuesta.status, 200);
+    assert.equal(respuesta.body.tarea.fueraDeAlcance, true);
+    assert.equal(respuesta.body.suscripcion.usadosHoy, 0);
+  });
+
+  test('fuera de alcance tampoco cuenta para el límite: tras dos avisos aún hay 2 análisis', async () => {
+    const fuera = JSON.stringify(RESULTADO_FUERA_DE_ALCANCE);
+    const { app } = crearEntorno({ respuestasIA: [fuera, fuera] });
+    const { token } = await registrarPadre(app);
+
+    assert.equal((await analizar(app, token)).status, 200);
+    assert.equal((await analizar(app, token)).status, 200);
+    assert.equal((await analizar(app, token)).status, 201);
+    assert.equal((await analizar(app, token)).status, 201);
+    assert.equal((await analizar(app, token)).status, 429);
   });
 
   test('la imagen nunca se guarda: la consulta solo tiene el resultado pedagógico', async () => {

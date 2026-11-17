@@ -16,9 +16,13 @@ void main() {
         id: id,
         gradoEscolar: '4',
         materia: materia,
-        temaDetectado: 'Fracciones',
-        metodoSep: 'Dividir el entero en partes iguales.',
-        preguntasGuia: const <String>['¿Qué fracción representa?'],
+        tema: 'Fracciones',
+        paraElPapa: const ParaElPapa(
+          comoLoEnsenaLaEscuela: 'Dividir el entero en partes iguales.',
+        ),
+        ejercicios: const <EjercicioGuia>[
+          EjercicioGuia(preguntasGuia: <String>['¿Qué fracción representa?']),
+        ],
         fechaCreacion: fecha,
       );
     }
@@ -80,6 +84,20 @@ void main() {
       final tareas = await servicio.obtener('padre-1');
       expect(tareas.single.id, 'tarea-1');
       expect(tareas.single.materia, 'Razonamiento lógico');
+    });
+
+    test('lee guías guardadas con el formato anterior', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'eduguia_historial_padre-1': '[{"id":"vieja","materia":"Matemáticas",'
+            '"temaDetectado":"Fracciones","metodoSEP":"Material concreto.",'
+            '"preguntasGuia":["¿A?","¿B?","¿C?"],'
+            '"fechaCreacion":"2026-01-01T00:00:00.000"}]',
+      });
+
+      final tarea = (await HistorialService().obtener('padre-1')).single;
+      expect(tarea.tema, 'Fracciones');
+      expect(tarea.metodoSep, 'Material concreto.');
+      expect(tarea.preguntasGuia, hasLength(3));
     });
   });
 }

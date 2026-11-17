@@ -142,20 +142,10 @@ class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
 
     _usosPorDia['$padreId|$_diaActual'] = usados + 1;
 
-    final tarea = Tarea(
+    final tarea = guiaDeEjemplo(
       id: _generarId('tarea'),
       gradoEscolar: gradoEscolar,
-      materia: 'Matemáticas',
-      temaDetectado: 'Fracciones equivalentes',
-      metodoSep:
-          'La SEP parte de material concreto y representaciones gráficas '
-          'antes de llegar a la regla numérica.',
-      preguntasGuia: const <String>[
-        '¿Qué representa cada parte de la tarea?',
-        '¿Puedes dibujarlo o usar un objeto de casa para explicarlo?',
-        '¿Qué pasaría si cambias el orden o el tamaño de las partes?',
-      ],
-      fechaCreacion: _ahora(),
+      fecha: _ahora(),
     );
     _tareas[tarea.id] = tarea;
     _duenoTarea[tarea.id] = padreId;
@@ -234,6 +224,62 @@ class InMemoryEduGuiaRepository implements BaseEduGuiaRepository {
       restantes: suscripcion.restantesHoy,
       reiniciaEn: _reiniciaEn,
       totalGuias: _duenoTarea.values.where((id) => id == padreId).length,
+    );
+  }
+
+  /// Guía de ejemplo con el mismo formato que devuelve el backend.
+  static Tarea guiaDeEjemplo({
+    required String id,
+    String? gradoEscolar,
+    DateTime? fecha,
+  }) {
+    return Tarea(
+      id: id,
+      gradoEscolar: gradoEscolar,
+      fechaCreacion: fecha,
+      mensaje: 'Aquí tienes una guía para acompañar a tu hijo con sus '
+          'fracciones.',
+      materia: 'Matemáticas',
+      tema: 'Fracciones equivalentes',
+      gradoEstimado: '${gradoEscolar ?? '4'}° de primaria',
+      paraElPapa: const ParaElPapa(
+        queEstaAprendiendo: 'Está aprendiendo que dos fracciones distintas '
+            'pueden representar la misma cantidad.',
+        comoLoEnsenaLaEscuela: 'La SEP parte de material concreto y '
+            'representaciones gráficas (tiras, círculos) antes de llegar a '
+            'la regla de multiplicar numerador y denominador.',
+        erroresComunes: <String>[
+          'Pensar que una fracción es mayor porque sus números son más '
+              'grandes.',
+          'Cambiar solo el numerador o solo el denominador.',
+        ],
+      ),
+      ejemploParecido: const EjemploParecido(
+        planteamiento: '¿Es 2/3 igual a 4/6?',
+        pasos: <String>[
+          'Dibuja dos tiras del mismo tamaño.',
+          'Divide una en 3 partes y colorea 2; divide la otra en 6 y colorea 4.',
+          'Las partes coloreadas miden lo mismo: 2/3 y 4/6 son equivalentes.',
+        ],
+      ),
+      ejercicios: const <EjercicioGuia>[
+        EjercicioGuia(
+          queSePide: 'Encontrar una fracción equivalente a la que aparece en '
+              'el primer ejercicio.',
+          pistas: <String>[
+            'Dibuja la fracción en una tira de papel.',
+            'Divide cada parte a la mitad y vuelve a contar.',
+          ],
+          preguntasGuia: <String>[
+            '¿Qué representa cada parte de la tira?',
+            '¿Qué pasa con las partes coloreadas si divides cada una a la '
+                'mitad?',
+            '¿Cómo puedes comprobar que las dos fracciones miden lo mismo?',
+          ],
+        ),
+      ],
+      paraElNino: '¡Vas muy bien! Dibuja, compara y descubre tú mismo la '
+          'respuesta.',
     );
   }
 

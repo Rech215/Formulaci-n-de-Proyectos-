@@ -54,6 +54,10 @@ class ResultView extends StatelessWidget {
           );
         }
 
+        if (tarea.fueraDeAlcance) {
+          return _FueraDeAlcance(mensaje: tarea.mensaje);
+        }
+
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
           children: <Widget>[
@@ -412,6 +416,98 @@ class _Seccion extends StatelessWidget {
           hijo,
         ],
       ),
+    );
+  }
+}
+
+/// Aviso amable cuando la foto no es de Matemáticas o Razonamiento lógico de
+/// primaria. Este intento no gastó ninguno de los análisis del día.
+class _FueraDeAlcance extends StatelessWidget {
+  const _FueraDeAlcance({required this.mensaje});
+
+  final String mensaje;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      children: <Widget>[
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: AppColors.brand200),
+              ),
+              child: Column(
+                children: <Widget>[
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: const BoxDecoration(
+                      color: AppColors.brand50,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.lightbulb_outline,
+                      size: 40,
+                      color: AppColors.brand700,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Esta foto no es de nuestra especialidad',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.slate900,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    mensaje.isEmpty
+                        ? 'Por ahora EduGuía ayuda con Matemáticas y '
+                            'Razonamiento lógico de 1° a 6° de primaria.'
+                        : mensaje,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: AppColors.slate600,
+                      fontSize: 14,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Este intento no se descontó de tus análisis de hoy.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.green600,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        context.read<AnalysisProvider>().reiniciar();
+                        context.go('/escanear');
+                      },
+                      icon: const Icon(Icons.document_scanner_outlined),
+                      label: const Text('Escanear otra foto'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

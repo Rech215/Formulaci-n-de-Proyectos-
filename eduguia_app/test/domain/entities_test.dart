@@ -31,24 +31,79 @@ void main() {
     });
   });
 
-  group('Tarea', () {
-    test('se lee de la respuesta del servidor sin foto ni datos del niño', () {
-      final tarea = Tarea.fromJson(<String, dynamic>{
-        'id': 't1',
-        'estado': 'COMPLETADA',
-        'gradoEscolar': '3',
-        'materia': 'Matemáticas',
-        'temaDetectado': 'Fracciones',
-        'metodoSEP': 'Material concreto.',
-        'preguntasGuia': <String>['¿Qué observas?', '', '¿Cómo lo sabes?'],
-        'fechaCreacion': '2026-11-17T18:00:00.000Z',
-      });
+  group('Tarea (guía nueva)', () {
+    Map<String, dynamic> respuestaServidor() => <String, dynamic>{
+          'id': 't1',
+          'estado': 'COMPLETADA',
+          'fechaCreacion': '2026-11-17T18:00:00.000Z',
+          'gradoEscolar': '2',
+          'fueraDeAlcance': false,
+          'mensaje': 'Aquí tienes una guía.',
+          'materia': 'Matemáticas',
+          'tema': 'Sumas con transformación',
+          'gradoEstimado': '2° de primaria',
+          'paraElPapa': <String, dynamic>{
+            'queEstaAprendiendo': 'Sumar llevando.',
+            'comoLoEnsenaLaEscuela': 'Con material concreto.',
+            'erroresComunes': <String>['Olvidar la decena.', ''],
+          },
+          'ejemploParecido': <String, dynamic>{
+            'planteamiento': 'Suma 36 + 27.',
+            'pasos': <String>['Unidades: 6 + 7 = 13.', 'Resultado: 63.'],
+          },
+          'ejercicios': <dynamic>[
+            <String, dynamic>{
+              'queSePide': 'Resolver 47 + 38.',
+              'pistas': <String>['Empieza por las unidades.'],
+              'preguntasGuia': <String>['¿A?', '¿B?', '¿C?'],
+            },
+          ],
+          'paraElNino': '¡Tú puedes!',
+        };
 
-      expect(tarea.gradoTexto, '3° de primaria');
-      expect(tarea.preguntasGuia, hasLength(2));
-      final json = tarea.toJson();
+    test('parsea todas las secciones de la guía', () {
+      final tarea = Tarea.fromJson(respuestaServidor());
+
+      expect(tarea.fueraDeAlcance, isFalse);
+      expect(tarea.gradoTexto, '2° de primaria');
+      expect(tarea.tema, 'Sumas con transformación');
+      expect(tarea.paraElPapa.queEstaAprendiendo, 'Sumar llevando.');
+      expect(tarea.paraElPapa.erroresComunes, <String>['Olvidar la decena.']);
+      expect(tarea.ejemploParecido.pasos, hasLength(2));
+      expect(tarea.ejercicios.single.queSePide, 'Resolver 47 + 38.');
+      expect(tarea.ejercicios.single.preguntasGuia, hasLength(3));
+      expect(tarea.paraElNino, '¡Tú puedes!');
+      // Alias que usan las pantallas existentes.
+      expect(tarea.metodoSep, 'Con material concreto.');
+      expect(tarea.preguntasGuia, hasLength(3));
+    });
+
+    test('ida y vuelta por JSON sin foto ni datos del niño', () {
+      final json = Tarea.fromJson(respuestaServidor()).toJson();
       expect(json.containsKey('imagenUrl'), isFalse);
       expect(json.containsKey('nombreHijo'), isFalse);
+      expect(Tarea.fromJson(json).ejercicios.single.pistas, hasLength(1));
+    });
+
+    test('fuera de alcance: sin id y solo con mensaje', () {
+      final tarea = Tarea.fromJson(<String, dynamic>{
+        'id': null,
+        'fueraDeAlcance': true,
+        'mensaje': 'Esta foto parece ser de Español.',
+        'materia': 'Español',
+        'ejercicios': <dynamic>[],
+      });
+
+      expect(tarea.fueraDeAlcance, isTrue);
+      expect(tarea.mensaje, contains('Español'));
+      expect(tarea.ejercicios, isEmpty);
+    });
+
+    test('una guía en alcance sin id es inválida', () {
+      expect(
+        () => Tarea.fromJson(<String, dynamic>{'id': '', 'materia': 'Matemáticas'}),
+        throwsA(isA<DomainException>()),
+      );
     });
 
     test('el grado es opcional', () {

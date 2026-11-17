@@ -1,4 +1,7 @@
-import { serializarConsulta } from '../../../application/serializers.js';
+import {
+  serializarConsulta,
+  serializarFueraDeAlcance,
+} from '../../../application/serializers.js';
 import { AppError, NoEncontradoError } from '../../../domain/errors.js';
 
 export function crearTareasController({
@@ -18,17 +21,26 @@ export function crearTareasController({
           });
         }
 
-        const consulta = await tareaService.analizar({
+        const gradoEscolar = req.body?.gradoEscolar ?? null;
+        const resultado = await tareaService.analizar({
           padre: req.padre,
-          gradoEscolar: req.body?.gradoEscolar ?? null,
+          gradoEscolar,
           imagen,
           mimeType: req.file.mimetype,
         });
 
         const suscripcion = await suscripcionService.obtener(req.padre._id);
 
+        if (resultado.fueraDeAlcance) {
+          // 200: no se creó ninguna guía, no se guardó y no gastó cupo.
+          return res.status(200).json({
+            tarea: serializarFueraDeAlcance(resultado.guia, { gradoEscolar }),
+            suscripcion,
+          });
+        }
+
         return res.status(201).json({
-          tarea: serializarConsulta(consulta),
+          tarea: serializarConsulta(resultado.consulta),
           suscripcion,
         });
       } finally {

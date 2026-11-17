@@ -58,19 +58,79 @@ export function serializarResumen({ padre, cuota, totalGuias }) {
   };
 }
 
+const lista = (valor) => (Array.isArray(valor) ? valor.map(String) : []);
+
+/** Contenido de la guía con el contrato público (`Tarea.fromJson` en Flutter). */
+function contenidoDeGuia(guia) {
+  return {
+    mensaje: guia.mensaje ?? '',
+    materia: guia.materia ?? '',
+    tema: guia.tema ?? '',
+    gradoEstimado: guia.gradoEstimado ?? '',
+    paraElPapa: {
+      queEstaAprendiendo: guia.paraElPapa?.queEstaAprendiendo ?? '',
+      comoLoEnsenaLaEscuela: guia.paraElPapa?.comoLoEnsenaLaEscuela ?? '',
+      erroresComunes: lista(guia.paraElPapa?.erroresComunes),
+    },
+    ejemploParecido: {
+      planteamiento: guia.ejemploParecido?.planteamiento ?? '',
+      pasos: lista(guia.ejemploParecido?.pasos),
+    },
+    ejercicios: (guia.ejercicios ?? []).map((ejercicio) => ({
+      queSePide: ejercicio.queSePide ?? '',
+      pistas: lista(ejercicio.pistas),
+      preguntasGuia: lista(ejercicio.preguntasGuia),
+    })),
+    paraElNino: guia.paraElNino ?? '',
+  };
+}
+
+/** Adapta las consultas guardadas con el formato anterior (método SEP + 3 preguntas). */
+function desdeFormatoAnterior(datos) {
+  if (datos.tema || !datos.temaDetectado) return datos;
+  return {
+    ...datos,
+    tema: datos.temaDetectado,
+    paraElPapa: {
+      queEstaAprendiendo: '',
+      comoLoEnsenaLaEscuela: datos.metodoSEP ?? '',
+      erroresComunes: [],
+    },
+    ejercicios: datos.preguntasGuia?.length
+      ? [{ queSePide: '', pistas: [], preguntasGuia: datos.preguntasGuia }]
+      : [],
+  };
+}
+
 /**
- * Guía pedagógica guardada (`Tarea.fromJson` en Flutter).
+ * Guía pedagógica guardada (historial Premium).
  * La foto nunca existe en el servidor, por eso no hay campo de imagen.
  */
 export function serializarConsulta(consulta) {
+  const datos = desdeFormatoAnterior(
+    typeof consulta.toObject === 'function' ? consulta.toObject() : consulta,
+  );
   return {
-    id: idDe(consulta),
-    estado: consulta.estado ?? 'COMPLETADA',
-    gradoEscolar: consulta.gradoEscolar || null,
-    materia: consulta.materia ?? '',
-    temaDetectado: consulta.temaDetectado ?? '',
-    metodoSEP: consulta.metodoSEP ?? '',
-    preguntasGuia: consulta.preguntasGuia ?? [],
-    fechaCreacion: isoOFechaNula(consulta.creadoEn ?? new Date()),
+    id: idDe(datos),
+    estado: datos.estado ?? 'COMPLETADA',
+    fechaCreacion: isoOFechaNula(datos.creadoEn ?? new Date()),
+    gradoEscolar: datos.gradoEscolar || null,
+    fueraDeAlcance: false,
+    ...contenidoDeGuia(datos),
+  };
+}
+
+/**
+ * Respuesta para una foto fuera de alcance: no se guarda (por eso `id` es
+ * null) y la app solo muestra `mensaje`.
+ */
+export function serializarFueraDeAlcance(guia, { gradoEscolar = null } = {}) {
+  return {
+    id: null,
+    estado: 'COMPLETADA',
+    fechaCreacion: new Date().toISOString(),
+    gradoEscolar: gradoEscolar || null,
+    ...contenidoDeGuia(guia),
+    fueraDeAlcance: true,
   };
 }

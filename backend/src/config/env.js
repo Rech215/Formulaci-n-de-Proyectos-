@@ -14,8 +14,11 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres.'),
   JWT_EXPIRES_IN: z.string().default('30d'),
   GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY es obligatorio.'),
-  GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
-  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  // gemini-2.0-flash se apagó el 1-jun-2026. Reemplazo recomendado por Google.
+  GEMINI_MODEL: z.string().default('gemini-3.6-flash'),
+  // Tiempo máximo por intento. La app espera hasta 120 s en total (incluye
+  // un reintento), así que este valor debe quedar por debajo de ~40 s.
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   MAX_IMAGE_MB: z.coerce.number().positive().default(10),
   REVENUECAT_SECRET_KEY: z.string().optional().default(''),
   REVENUECAT_ENTITLEMENT_ID: z.string().default('premium'),
