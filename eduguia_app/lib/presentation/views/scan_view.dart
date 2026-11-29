@@ -5,8 +5,10 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/errors/domain_exception.dart';
 import '../../core/errors/network_exceptions.dart';
 import '../../core/theme/app_colors.dart';
+import '../../data/services/fotos_temporales_service.dart';
 import '../../domain/services/image_editor_service.dart';
 import '../../injection.dart';
 import '../state/analysis_provider.dart';
@@ -16,7 +18,11 @@ import '../widgets/error_info.dart';
 import '../widgets/shimmer_loading.dart';
 
 class ScanView extends StatefulWidget {
-  const ScanView({super.key});
+  const ScanView({super.key, this.tomarFoto});
+
+  /// Solo para pruebas: reemplaza la cámara o la galería y devuelve la ruta
+  /// de la foto. En la app se usa `image_picker`.
+  final Future<String?> Function(ImageSource source)? tomarFoto;
 
   @override
   State<ScanView> createState() => _ScanViewState();
@@ -32,28 +38,25 @@ class _ScanViewState extends State<ScanView> {
   String? _grado;
 
   /// Archivos que la cámara y el recorte dejan en la caché del teléfono.
-  /// Se borran al terminar el análisis (éxito o error), al cambiar de foto y
-  /// al salir de la pantalla: la foto del niño no se queda en el dispositivo.
-  final Set<String> _rutasTemporales = <String>{};
+  /// Se conservan solo mientras el papá está en esta pantalla, para poder
+  /// reintentar un análisis fallido sin tomar la foto de nuevo. Se borran
+  /// cuando el análisis sale bien, cuando el error no se arregla reintentando,
+  /// al cambiar de foto, al salir de la pantalla y al cerrar la app.
+  late final FotosTemporales _fotos = getIt<FotosTemporales>();
 
   @override
   void dispose() {
-    _borrarFotos();
+    _fotos.borrarTodas();
     super.dispose();
   }
 
-  Future<void> _borrarFotos() async {
-    final rutas = _rutasTemporales.toList(growable: false);
-    _rutasTemporales.clear();
-    for (final ruta in rutas) {
-      try {
-        final archivo = File(ruta);
-        if (await archivo.exists()) await archivo.delete();
-      } catch (_) {
-        // Si el sistema ya lo borró, no hay nada que hacer.
-      }
-    }
-  }
+  Future<void> _borrarFotos() => _fotos.borrarTodas();
+
+  /// Un error se puede reintentar con la misma foto si su acción sugerida es
+  /// "reintentar" (sin conexión, la IA tardó o falló, error del servidor…).
+  /// Con un límite, una foto inválida o la sesión vencida no tiene sentido.
+  static bool _sePuedeReintentar(DomainException? error) =>
+      infoDeError(error).acciones.contains(AccionError.reintentar);
 
   Future<void> _descartarFoto() async {
     await _borrarFotos();
@@ -62,20 +65,26 @@ class _ScanViewState extends State<ScanView> {
   }
 
   Future<XFile?> _capturarYRecortar(ImageSource source) async {
-    final foto = await _picker.pickImage(
-      source: source,
-      maxWidth: 1200,
-      maxHeight: 1200,
-      imageQuality: 75,
-    );
-    if (foto == null) return null;
-    _rutasTemporales.add(foto.path);
+    final String? ruta;
+    if (widget.tomarFoto != null) {
+      ruta = await widget.tomarFoto!(source);
+    } else {
+      final foto = await _picker.pickImage(
+        source: source,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 75,
+      );
+      ruta = foto?.path;
+    }
+    if (ruta == null) return null;
+    await _fotos.registrar(ruta);
 
     final recortada = await getIt<ImageEditorService>().recortar(
-      sourcePath: foto.path,
+      sourcePath: ruta,
     );
-    if (recortada != null) _rutasTemporales.add(recortada);
-    return XFile(recortada ?? foto.path);
+    if (recortada != null) await _fotos.registrar(recortada);
+    return XFile(recortada ?? ruta);
   }
 
   Future<void> _seleccionar(ImageSource source) async {
@@ -102,7 +111,10 @@ class _ScanViewState extends State<ScanView> {
     }
   }
 
-  Future<void> _analizar() async {
+  /// Analiza la foto actual. En un [esReintento] no se vuelve a mostrar el
+  /// anuncio: el papá ya lo vio para esta foto y el intento fallido no gastó
+  /// cupo.
+  Future<void> _analizar({bool esReintento = false}) async {
     if (_isLoading) return;
 
     final session = context.read<SessionProvider>();
@@ -115,7 +127,7 @@ class _ScanViewState extends State<ScanView> {
       return;
     }
 
-    if (!session.esPremium) {
+    if (!session.esPremium && !esReintento) {
       final quierePremium = await showAdInterstitial(context);
       if (!mounted) return;
       if (quierePremium) {
@@ -125,6 +137,7 @@ class _ScanViewState extends State<ScanView> {
     }
 
     setState(() => _isLoading = true);
+    var conservarFoto = false;
 
     try {
       await analysis.analizarTarea(
@@ -133,13 +146,12 @@ class _ScanViewState extends State<ScanView> {
         gradoEscolar: _grado,
       );
 
-      // La foto ya no se necesita: se borra del teléfono (éxito o error).
-      await _borrarFotos();
-      if (!mounted) return;
-      setState(() => _imagen = null);
-
       if (analysis.estado == EstadoAnalisis.error) {
         final error = analysis.errorExcepcion;
+        // Se conserva solo si reintentar con la misma foto puede funcionar.
+        conservarFoto = _sePuedeReintentar(error);
+        if (!conservarFoto) await _borrarFotos();
+
         if (await session.manejarSesionExpirada(error ?? Object())) return;
         if (error is ServerException &&
             (error.esLimiteDiario || error.code == 'LIMITE_FUERA_DE_ALCANCE')) {
@@ -149,6 +161,11 @@ class _ScanViewState extends State<ScanView> {
         return;
       }
 
+      // El análisis salió bien: la foto ya no se necesita.
+      await _borrarFotos();
+      if (!mounted) return;
+      setState(() => _imagen = null);
+
       if (analysis.tareaActual == null) return;
 
       // Actualiza el cupo (y el historial si es Premium) desde el servidor.
@@ -156,11 +173,11 @@ class _ScanViewState extends State<ScanView> {
       if (!mounted) return;
       context.go('/result');
     } finally {
-      if (_imagen != null) await _borrarFotos();
+      if (!conservarFoto) await _borrarFotos();
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _imagen = null;
+          if (!conservarFoto) _imagen = null;
         });
       }
     }
@@ -592,6 +609,12 @@ class _ScanViewState extends State<ScanView> {
       analysis.errorExcepcion,
       esPremium: session.esPremium,
     );
+    final conFoto = _imagen != null;
+    final acciones = <AccionError>[
+      ...info.acciones,
+      if (conFoto && !info.acciones.contains(AccionError.nuevaFoto))
+        AccionError.nuevaFoto,
+    ];
 
     return Container(
       width: double.infinity,
@@ -603,6 +626,29 @@ class _ScanViewState extends State<ScanView> {
       ),
       child: Column(
         children: <Widget>[
+          if (conFoto) ...<Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 160),
+                color: AppColors.slate100,
+                child: Image.file(
+                  File(_imagen!.path),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Guardamos la foto solo mientras estás aquí, para que puedas '
+              'reintentar sin tomarla de nuevo.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.slate500, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+          ],
           Icon(info.icono, color: info.color, size: 42),
           const SizedBox(height: 14),
           Text(
@@ -625,20 +671,30 @@ class _ScanViewState extends State<ScanView> {
             ),
           ),
           const SizedBox(height: 20),
-          for (var i = 0; i < info.acciones.length; i++) ...<Widget>[
+          for (var i = 0; i < acciones.length; i++) ...<Widget>[
             if (i > 0) const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: i == 0
                   ? FilledButton.icon(
-                      onPressed: () => _ejecutarAccion(info.acciones[i]),
-                      icon: Icon(iconoDeAccion(info.acciones[i]), size: 18),
-                      label: Text(textoDeAccion(info.acciones[i])),
+                      onPressed: () => _ejecutarAccion(acciones[i]),
+                      icon: Icon(
+                        iconoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                        size: 18,
+                      ),
+                      label: Text(
+                        textoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                      ),
                     )
                   : OutlinedButton.icon(
-                      onPressed: () => _ejecutarAccion(info.acciones[i]),
-                      icon: Icon(iconoDeAccion(info.acciones[i]), size: 18),
-                      label: Text(textoDeAccion(info.acciones[i])),
+                      onPressed: () => _ejecutarAccion(acciones[i]),
+                      icon: Icon(
+                        iconoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                        size: 18,
+                      ),
+                      label: Text(
+                        textoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                      ),
                     ),
             ),
           ],
@@ -648,6 +704,14 @@ class _ScanViewState extends State<ScanView> {
   }
 
   void _ejecutarAccion(AccionError accion) {
+    if (accion == AccionError.reintentar && _imagen != null) {
+      // Reintenta con la misma foto, sin volver a tomarla.
+      context.read<AnalysisProvider>().reiniciar();
+      _analizar(esReintento: true);
+      return;
+    }
+
+    // Cualquier otra acción sale del flujo de esta foto: se borra.
     _reiniciar();
     switch (accion) {
       case AccionError.reintentar:

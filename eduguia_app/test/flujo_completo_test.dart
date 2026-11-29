@@ -1,6 +1,7 @@
 import 'package:eduguia_app/app.dart';
 import 'package:eduguia_app/core/router/app_router.dart';
 import 'package:eduguia_app/data/repositories/mock_edu_guia_repository.dart';
+import 'package:eduguia_app/data/services/fotos_temporales_service.dart';
 import 'package:eduguia_app/data/services/historial_service.dart';
 import 'package:eduguia_app/domain/entities/suscripcion.dart';
 import 'package:eduguia_app/domain/repositories/historial_repository.dart';
@@ -36,11 +37,13 @@ void main() {
     final repo = MockEduGuiaRepository(
       latenciaRed: Duration.zero,
       latenciaAnalisis: Duration.zero,
+      simularFueraDeAlcance: true,
     );
     final useCases = EduGuiaUseCases(repo);
     getIt
       ..registerSingleton<EduGuiaUseCases>(useCases)
-      ..registerSingleton<HistorialRepository>(HistorialService());
+      ..registerSingleton<HistorialRepository>(HistorialService())
+      ..registerSingleton<FotosTemporales>(FotosTemporales());
 
     final session = SessionProvider(
       useCases: useCases,
@@ -101,7 +104,7 @@ void main() {
     expect(find.text('4° de primaria'), findsOneWidget);
     expect(session.escaneosRestantesHoy, 1);
 
-    // 4. La 2.ª foto del mock está fuera de alcance: aviso amable, no gasta cupo.
+    // 4. Con MOCK_FUERA_DE_ALCANCE, la 2.ª foto del mock está fuera de alcance: aviso amable, no gasta cupo.
     await tester.runAsync(() => analysis.analizarTarea(padreId: padreId, imagenPath: 'otra.jpg'));
     await tester.runAsync(() => session.recargar());
     await tester.pumpAndSettle();

@@ -145,10 +145,13 @@ InfoError infoDeError(DomainException? error, {bool esPremium = false}) {
   );
 }
 
-/// Texto del botón de cada acción.
-String textoDeAccion(AccionError accion) {
+/// Texto del botón de cada acción. Con [conFotoGuardada], "reintentar" usa
+/// la misma foto (sigue en la caché mientras el papá está en el flujo).
+String textoDeAccion(AccionError accion, {bool conFotoGuardada = false}) {
   return switch (accion) {
-    AccionError.reintentar => 'Tomar la foto de nuevo',
+    AccionError.reintentar => conFotoGuardada
+        ? 'Reintentar con la misma foto'
+        : 'Tomar la foto de nuevo',
     AccionError.nuevaFoto => 'Elegir otra foto',
     AccionError.premium => 'Conocer Premium · 10 al día',
     AccionError.inicio => 'Volver al inicio',
@@ -157,9 +160,10 @@ String textoDeAccion(AccionError accion) {
   };
 }
 
-IconData iconoDeAccion(AccionError accion) {
+IconData iconoDeAccion(AccionError accion, {bool conFotoGuardada = false}) {
   return switch (accion) {
-    AccionError.reintentar => Icons.photo_camera_outlined,
+    AccionError.reintentar =>
+      conFotoGuardada ? Icons.refresh_rounded : Icons.photo_camera_outlined,
     AccionError.nuevaFoto => Icons.photo_library_outlined,
     AccionError.premium => Icons.workspace_premium_outlined,
     AccionError.inicio => Icons.home_outlined,

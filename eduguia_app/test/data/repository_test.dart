@@ -128,10 +128,31 @@ void main() {
     expect(await repo.obtenerTareasPorPadre(padre.id), isEmpty);
   });
 
-  test('el mock simula una foto fuera de alcance en la 2.ª foto', () async {
+  test('el mock por defecto siempre devuelve una guía válida', () async {
     final mock = MockEduGuiaRepository(
       latenciaRed: Duration.zero,
       latenciaAnalisis: Duration.zero,
+    );
+    final padre = await mock.registrarPadre(
+      nombre: 'Laura',
+      correo: 'valida@mail.com',
+      password: 'secreto123',
+    );
+    await mock.actualizarPlan(padre.id, TipoPlan.premium);
+
+    final resultados = <bool>[
+      for (final foto in <String>['a.jpg', 'b.jpg', 'c.jpg', 'fuera.jpg'])
+        (await mock.analizarTarea(padreId: padre.id, imagenPath: foto)).fueraDeAlcance,
+    ];
+    expect(resultados, everyElement(isFalse));
+    expect((await mock.obtenerResumenUso(padre.id)).usadosHoy, 4);
+  });
+
+  test('con MOCK_FUERA_DE_ALCANCE el mock simula la 2.ª foto fuera de alcance', () async {
+    final mock = MockEduGuiaRepository(
+      latenciaRed: Duration.zero,
+      latenciaAnalisis: Duration.zero,
+      simularFueraDeAlcance: true,
     );
     final padre = await mock.registrarPadre(
       nombre: 'Laura',

@@ -19,7 +19,17 @@ lib/
 - **Cupo diario:** viene de `GET /resumen`; `shared_preferences` solo guarda
   una caché para mostrarlo sin conexión.
 - **Escanear:** foto → recorte → grado opcional (1° a 6°) → análisis. La foto
-  se borra de la caché del teléfono al terminar (éxito o error).
+  se conserva en la caché del teléfono **solo mientras el papá está en el
+  flujo de análisis**, para poder reintentar sin tomarla de nuevo si falla la
+  conexión o la IA (`data/services/fotos_temporales_service.dart`). Se borra
+  cuando el análisis sale bien, cuando el error no se arregla reintentando
+  (límite, foto inválida, sesión vencida), al cambiar de foto, al salir de la
+  pantalla, al cerrar la app y, si el sistema la cerró sin avisar, al volver a
+  abrirla (solo se guarda la **ruta** pendiente de borrar, nunca la imagen).
+  Un reintento no vuelve a mostrar el anuncio de los gratuitos.
+- **Mock:** con `USE_MOCKS=true` siempre devuelve una guía válida. Para ver el
+  aviso de fuera de alcance pon también `MOCK_FUERA_DE_ALCANCE=true` en `.env`
+  (la 2.ª foto de cada tres se simula fuera de alcance).
 - **Resultado:** mini documento con "Lo que está aprendiendo", "Cómo lo
   enseñan en la escuela", "Errores comunes", "Ejemplo parecido resuelto",
   "Ejercicios de la foto" (pistas + 3 preguntas guía) y "Para tu hijo". Si la

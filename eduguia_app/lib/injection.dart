@@ -6,6 +6,7 @@ import 'data/remote/token_storage.dart';
 import 'data/repositories/api_edu_guia_repository.dart';
 import 'data/repositories/mock_edu_guia_repository.dart';
 import 'data/repositories/mock_pagos_repository.dart';
+import 'data/services/fotos_temporales_service.dart';
 import 'data/services/historial_service.dart';
 import 'data/services/image_cropper_service.dart';
 import 'data/services/pagos_service.dart';
@@ -38,6 +39,7 @@ Future<void> configureDependencies({bool? useMocks}) async {
     () => ScanQuotaService(),
   );
   getIt.registerLazySingleton<ImageEditorService>(() => ImageCropperService());
+  getIt.registerLazySingleton<FotosTemporales>(() => FotosTemporales());
   getIt.registerLazySingleton<OnboardingProvider>(() => OnboardingProvider());
 
   getIt.registerLazySingleton<TokenStorage>(() => SecureTokenStorage());
@@ -52,7 +54,9 @@ Future<void> configureDependencies({bool? useMocks}) async {
 
   getIt.registerLazySingleton<BaseEduGuiaRepository>(
     () => usarMocks
-        ? MockEduGuiaRepository()
+        ? MockEduGuiaRepository(
+            simularFueraDeAlcance: ApiConfig.mockFueraDeAlcance,
+          )
         : ApiEduGuiaRepository(
             apiClient: getIt<ApiClient>(),
             analysisTimeout: ApiConfig.analysisTimeout,

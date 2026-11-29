@@ -108,6 +108,7 @@ pongas secretos aquí**):
 |---|---|---|
 | `API_URL` | `http://10.0.2.2:3000/api` (emulador Android) | URL del backend |
 | `USE_MOCKS` | `false` | `true` = repositorio simulado, sin backend |
+| `MOCK_FUERA_DE_ALCANCE` | `false` | Solo con `USE_MOCKS=true`: `true` = el mock simula fotos fuera de alcance |
 | `API_TIMEOUT_SECONDS` | `30` | Llamadas normales |
 | `API_ANALYSIS_TIMEOUT_SECONDS` | `120` | Análisis de la foto (debe superar el tiempo de la IA) |
 
@@ -123,9 +124,21 @@ flutter run --dart-define=EDUGUIA_USAR_MOCK=true
 
 Modo simulado (`USE_MOCKS=true`): aplica las mismas reglas que el servidor
 (contraseña de 8+ caracteres, 2/10 análisis al día, historial solo Premium,
-tope de fotos fuera de alcance). La 2.ª foto de cada tres en una sesión simulada
-se trata como "fuera de alcance" (no gasta cupo) para poder ver ese aviso. Nada se conserva al cerrar la
-app.
+tope de fotos fuera de alcance). Por defecto **siempre devuelve una guía
+válida**. Para ver el aviso de "fuera de alcance" sin backend, agrega a
+`eduguia_app/.env`:
+
+```
+USE_MOCKS=true
+MOCK_FUERA_DE_ALCANCE=true
+```
+
+Con eso, la 2.ª foto de cada tres en la sesión simulada (2.ª, 5.ª, 8.ª…) se
+trata como "fuera de alcance" (no gasta cupo). También funciona con
+`--dart-define=MOCK_FUERA_DE_ALCANCE=true`. Nada se conserva al cerrar la app.
+
+Para probar en un Android físico contra el backend local, sigue
+[docs/PRUEBA_EN_TELEFONO.md](docs/PRUEBA_EN_TELEFONO.md).
 
 Compras con RevenueCat (sin estas llaves se usa el pago simulado):
 
@@ -163,7 +176,8 @@ flutter test
 
 - **Base de datos definitiva:** la decide otro integrante del equipo. Hoy se
   usa MongoDB; cambiar de motor solo requiere reimplementar
-  `backend/src/infrastructure/persistence/repositories/`.
+  `backend/src/infrastructure/persistence/repositories/`. Todo lo que hay que
+  saber está en [docs/CAPA_DE_DATOS.md](docs/CAPA_DE_DATOS.md).
 - **Despliegue con HTTPS:** publicar el backend detrás de HTTPS (y configurar
   `TRUST_PROXY`), y compilar la app con `API_URL=https://…`. Android en
   release bloquea `http://` (solo el manifiesto de debug lo permite) e iOS solo
