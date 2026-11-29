@@ -1,8 +1,7 @@
-/// Contrato del control local de escaneos diarios.
+/// Caché local del contador de análisis del día.
 ///
-/// El límite depende del plan (Gratis o Premium) y se reinicia cada día. La
-/// implementación local usa `shared_preferences`, por lo que el contador vive
-/// únicamente en el dispositivo.
+/// La fuente de verdad es el servidor (`GET /resumen`); este valor solo se
+/// usa para mostrar el contador mientras no hay conexión.
 abstract class ScanQuotaRepository {
   /// Devuelve cuántos escaneos lleva el padre en el día actual.
   Future<int> obtenerUsadosHoy(String padreId);
@@ -12,4 +11,7 @@ abstract class ScanQuotaRepository {
 
   /// Reinicia el contador del padre para el día actual.
   Future<void> reiniciar(String padreId);
+
+  /// Guarda el valor que informó el servidor para el día actual.
+  Future<void> guardarUsadosHoy(String padreId, int usados);
 }

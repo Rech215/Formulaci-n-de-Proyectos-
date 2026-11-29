@@ -51,9 +51,6 @@ class HomeView extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     _TarjetaEscanear(
-                      hijo: padre != null && padre.hijos.isNotEmpty
-                          ? padre.hijos.first.nombre
-                          : null,
                       restantes: session.escaneosRestantesHoy,
                       limite: session.limiteEscaneosDiarios,
                     ),
@@ -141,12 +138,10 @@ class HomeView extends StatelessWidget {
 
 class _TarjetaEscanear extends StatelessWidget {
   const _TarjetaEscanear({
-    required this.hijo,
     required this.restantes,
     required this.limite,
   });
 
-  final String? hijo;
   final int restantes;
   final int limite;
 
@@ -226,11 +221,8 @@ class _TarjetaEscanear extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                hijo == null
-                    ? 'Toma una foto y recibe el método SEP y preguntas guía '
-                        'para acompañar a tu hijo.'
-                    : 'Toma una foto de la tarea de $hijo y recibe el método '
-                        'SEP y preguntas guía para acompañarlo.',
+                'Toma una foto y recibe el método SEP y preguntas guía '
+                'para acompañar a tu hijo.',
                 style: TextStyle(
                   color: Colors.white.withAlpha(220),
                   fontSize: 14,
@@ -496,7 +488,10 @@ class _TareaReciente extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${tarea.nombreHijo} · ${_fecha(tarea.fechaCreacion)}',
+                        <String>[
+                          if (tarea.gradoTexto != null) tarea.gradoTexto!,
+                          _fecha(tarea.fechaCreacion),
+                        ].join(' · '),
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.slate500,

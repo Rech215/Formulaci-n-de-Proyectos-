@@ -5,18 +5,24 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/errors/domain_exception.dart';
+import '../../core/errors/network_exceptions.dart';
 import '../../core/theme/app_colors.dart';
-import '../../domain/repositories/historial_repository.dart';
+import '../../data/services/fotos_temporales_service.dart';
 import '../../domain/services/image_editor_service.dart';
 import '../../injection.dart';
 import '../state/analysis_provider.dart';
 import '../state/session_provider.dart';
 import '../widgets/ad_interstitial.dart';
-import '../widgets/error_feedback.dart';
+import '../widgets/error_info.dart';
 import '../widgets/shimmer_loading.dart';
 
 class ScanView extends StatefulWidget {
-  const ScanView({super.key});
+  const ScanView({super.key, this.tomarFoto});
+
+  /// Solo para pruebas: reemplaza la cámara o la galería y devuelve la ruta
+  /// de la foto. En la app se usa `image_picker`.
+  final Future<String?> Function(ImageSource source)? tomarFoto;
 
   @override
   State<ScanView> createState() => _ScanViewState();
@@ -26,41 +32,59 @@ class _ScanViewState extends State<ScanView> {
   final ImagePicker _picker = ImagePicker();
   XFile? _imagen;
   String? _errorPicker;
-  String _hijoSeleccionado = '';
   bool _isLoading = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final padre = context.read<SessionProvider>().padre;
-    if (padre != null && padre.hijos.isNotEmpty) {
-      _hijoSeleccionado = padre.hijos.first.nombre;
-    }
-  }
+  /// Grado de la tarea ("1" a "6"); null = "No sé" (opcional).
+  String? _grado;
+
+  /// Archivos que la cámara y el recorte dejan en la caché del teléfono.
+  /// Se conservan solo mientras el papá está en esta pantalla, para poder
+  /// reintentar un análisis fallido sin tomar la foto de nuevo. Se borran
+  /// cuando el análisis sale bien, cuando el error no se arregla reintentando,
+  /// al cambiar de foto, al salir de la pantalla y al cerrar la app.
+  late final FotosTemporales _fotos = getIt<FotosTemporales>();
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_hijoSeleccionado.isNotEmpty) return;
-    final padre = context.read<SessionProvider>().padre;
-    if (padre != null && padre.hijos.isNotEmpty) {
-      _hijoSeleccionado = padre.hijos.first.nombre;
-    }
+  void dispose() {
+    _fotos.borrarTodas();
+    super.dispose();
+  }
+
+  Future<void> _borrarFotos() => _fotos.borrarTodas();
+
+  /// Un error se puede reintentar con la misma foto si su acción sugerida es
+  /// "reintentar" (sin conexión, la IA tardó o falló, error del servidor…).
+  /// Con un límite, una foto inválida o la sesión vencida no tiene sentido.
+  static bool _sePuedeReintentar(DomainException? error) =>
+      infoDeError(error).acciones.contains(AccionError.reintentar);
+
+  Future<void> _descartarFoto() async {
+    await _borrarFotos();
+    if (!mounted) return;
+    setState(() => _imagen = null);
   }
 
   Future<XFile?> _capturarYRecortar(ImageSource source) async {
-    final foto = await _picker.pickImage(
-      source: source,
-      maxWidth: 1200,
-      maxHeight: 1200,
-      imageQuality: 75,
-    );
-    if (foto == null) return null;
+    final String? ruta;
+    if (widget.tomarFoto != null) {
+      ruta = await widget.tomarFoto!(source);
+    } else {
+      final foto = await _picker.pickImage(
+        source: source,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 75,
+      );
+      ruta = foto?.path;
+    }
+    if (ruta == null) return null;
+    await _fotos.registrar(ruta);
 
     final recortada = await getIt<ImageEditorService>().recortar(
-      sourcePath: foto.path,
+      sourcePath: ruta,
     );
-    return XFile(recortada ?? foto.path);
+    if (recortada != null) await _fotos.registrar(recortada);
+    return XFile(recortada ?? ruta);
   }
 
   Future<void> _seleccionar(ImageSource source) async {
@@ -70,6 +94,7 @@ class _ScanViewState extends State<ScanView> {
     }
 
     try {
+      await _borrarFotos();
       final foto = await _capturarYRecortar(source);
       if (foto == null || !mounted) return;
       setState(() {
@@ -86,7 +111,10 @@ class _ScanViewState extends State<ScanView> {
     }
   }
 
-  Future<void> _analizar() async {
+  /// Analiza la foto actual. En un [esReintento] no se vuelve a mostrar el
+  /// anuncio: el papá ya lo vio para esta foto y el intento fallido no gastó
+  /// cupo.
+  Future<void> _analizar({bool esReintento = false}) async {
     if (_isLoading) return;
 
     final session = context.read<SessionProvider>();
@@ -99,7 +127,7 @@ class _ScanViewState extends State<ScanView> {
       return;
     }
 
-    if (!session.esPremium) {
+    if (!session.esPremium && !esReintento) {
       final quierePremium = await showAdInterstitial(context);
       if (!mounted) return;
       if (quierePremium) {
@@ -109,43 +137,48 @@ class _ScanViewState extends State<ScanView> {
     }
 
     setState(() => _isLoading = true);
+    var conservarFoto = false;
 
     try {
-      final nombreHijo =
-          _hijoSeleccionado.trim().isEmpty ? 'Mi hijo' : _hijoSeleccionado;
-
       await analysis.analizarTarea(
         padreId: padre.id,
         imagenPath: _imagen!.path,
-        nombreHijo: nombreHijo,
+        gradoEscolar: _grado,
       );
 
-      if (!mounted) return;
-
       if (analysis.estado == EstadoAnalisis.error) {
-        ErrorFeedback.show(context, analysis.errorExcepcion);
+        final error = analysis.errorExcepcion;
+        // Se conserva solo si reintentar con la misma foto puede funcionar.
+        conservarFoto = _sePuedeReintentar(error);
+        if (!conservarFoto) await _borrarFotos();
+
+        if (await session.manejarSesionExpirada(error ?? Object())) return;
+        if (error is ServerException &&
+            (error.esLimiteDiario || error.code == 'LIMITE_FUERA_DE_ALCANCE')) {
+          // El servidor es la fuente de verdad del cupo: se sincroniza.
+          await session.recargar();
+        }
         return;
       }
 
-      final tarea = analysis.tareaActual;
-      if (tarea == null) return;
-
-      if (session.esPremium) {
-        await getIt<HistorialRepository>().guardar(padre.id, tarea);
-      }
-      await session.registrarEscaneoHoy();
-      await session.recargar();
-
+      // El análisis salió bien: la foto ya no se necesita.
+      await _borrarFotos();
       if (!mounted) return;
+      setState(() => _imagen = null);
 
-      if (session.errorExcepcion != null) {
-        ErrorFeedback.show(context, session.errorExcepcion);
-      }
+      if (analysis.tareaActual == null) return;
 
+      // Actualiza el cupo (y el historial si es Premium) desde el servidor.
+      await session.recargar();
+      if (!mounted) return;
       context.go('/result');
     } finally {
+      if (!conservarFoto) await _borrarFotos();
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          if (!conservarFoto) _imagen = null;
+        });
       }
     }
   }
@@ -174,6 +207,7 @@ class _ScanViewState extends State<ScanView> {
 
   void _reiniciar() {
     context.read<AnalysisProvider>().reiniciar();
+    _borrarFotos();
     setState(() {
       _imagen = null;
       _errorPicker = null;
@@ -197,7 +231,7 @@ class _ScanViewState extends State<ScanView> {
                     if (analysis.estado == EstadoAnalisis.analizando)
                       _buildAnalizando()
                     else if (analysis.estado == EstadoAnalisis.error)
-                      _buildError(analysis)
+                      _buildError(analysis, session)
                     else if (!session.puedeEscanearHoy && _imagen == null)
                       _buildLimiteAlcanzado(session)
                     else if (_imagen == null)
@@ -265,22 +299,24 @@ class _ScanViewState extends State<ScanView> {
                         : AppColors.yellow600,
               ),
               const SizedBox(width: 6),
-              Text(
-                !session.puedeEscanearHoy
-                    ? 'Límite de hoy alcanzado'
-                    : session.esPremium
-                        ? '10 escaneos al día · quedan '
-                            '${session.escaneosRestantesHoy}'
-                        : '2 escaneos al día · quedan '
-                            '${session.escaneosRestantesHoy}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: !session.puedeEscanearHoy
-                      ? AppColors.red600
+              Flexible(
+                child: Text(
+                  !session.puedeEscanearHoy
+                      ? 'Límite de hoy alcanzado'
                       : session.esPremium
-                          ? AppColors.brand700
-                          : AppColors.yellow600,
+                          ? '10 escaneos al día · quedan '
+                              '${session.escaneosRestantesHoy}'
+                          : '2 escaneos al día · quedan '
+                              '${session.escaneosRestantesHoy}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: !session.puedeEscanearHoy
+                        ? AppColors.red600
+                        : session.esPremium
+                            ? AppColors.brand700
+                            : AppColors.yellow600,
+                  ),
                 ),
               ),
             ],
@@ -461,8 +497,6 @@ class _ScanViewState extends State<ScanView> {
   }
 
   Widget _buildPreview(SessionProvider session) {
-    final hijos = session.padre?.hijos ?? const [];
-
     return Column(
       children: <Widget>[
         ClipRRect(
@@ -488,83 +522,17 @@ class _ScanViewState extends State<ScanView> {
           ),
         ),
         const SizedBox(height: 14),
-        if (hijos.length > 1)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.slate200),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  '¿De quién es la tarea?',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: AppColors.slate900,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    for (final hijo in hijos)
-                      ChoiceChip(
-                        label: Text(hijo.nombre),
-                        selected: _hijoSeleccionado == hijo.nombre,
-                        onSelected: (selected) {
-                          if (selected) {
-                            setState(() => _hijoSeleccionado = hijo.nombre);
-                          }
-                        },
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          )
-        else if (hijos.isNotEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.brand50,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: <Widget>[
-                const Icon(
-                  Icons.person_outline,
-                  color: AppColors.brand600,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Tarea de ${hijos.first.nombre} · '
-                    '${hijos.first.gradoEscolar}',
-                    style: const TextStyle(
-                      color: AppColors.brand700,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        _SelectorGrado(
+          seleccionado: _grado,
+          habilitado: !_isLoading,
+          onCambio: (grado) => setState(() => _grado = grado),
+        ),
         const SizedBox(height: 16),
         Row(
           children: <Widget>[
             Expanded(
               child: OutlinedButton.icon(
-                onPressed:
-                    _isLoading ? null : () => setState(() => _imagen = null),
+                onPressed: _isLoading ? null : _descartarFoto,
                 icon: const Icon(Icons.refresh, size: 18),
                 label: const Text('Cambiar'),
               ),
@@ -621,7 +589,8 @@ class _ScanViewState extends State<ScanView> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Identificando materia, método SEP\ny generando preguntas guía...',
+          'Preparando la guía: qué está aprendiendo, un ejemplo\n'
+          'parecido y preguntas para tu hijo. Puede tardar hasta un minuto.',
           textAlign: TextAlign.center,
           style: TextStyle(
             color: AppColors.slate500,
@@ -635,22 +604,57 @@ class _ScanViewState extends State<ScanView> {
     );
   }
 
-  Widget _buildError(AnalysisProvider analysis) {
+  Widget _buildError(AnalysisProvider analysis, SessionProvider session) {
+    final info = infoDeError(
+      analysis.errorExcepcion,
+      esPremium: session.esPremium,
+    );
+    final conFoto = _imagen != null;
+    final acciones = <AccionError>[
+      ...info.acciones,
+      if (conFoto && !info.acciones.contains(AccionError.nuevaFoto))
+        AccionError.nuevaFoto,
+    ];
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.red500.withAlpha(77)),
+        border: Border.all(color: info.color.withAlpha(77)),
       ),
       child: Column(
         children: <Widget>[
-          const Icon(Icons.error_outline, color: AppColors.red600, size: 42),
+          if (conFoto) ...<Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxHeight: 160),
+                color: AppColors.slate100,
+                child: Image.file(
+                  File(_imagen!.path),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Guardamos la foto solo mientras estás aquí, para que puedas '
+              'reintentar sin tomarla de nuevo.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.slate500, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Icon(info.icono, color: info.color, size: 42),
           const SizedBox(height: 14),
-          const Text(
-            'No pudimos analizar la tarea',
-            style: TextStyle(
+          Text(
+            info.titulo,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: AppColors.slate900,
@@ -658,7 +662,7 @@ class _ScanViewState extends State<ScanView> {
           ),
           const SizedBox(height: 8),
           Text(
-            analysis.error ?? 'Ocurrió un error inesperado.',
+            info.mensaje,
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: AppColors.slate600,
@@ -667,13 +671,124 @@ class _ScanViewState extends State<ScanView> {
             ),
           ),
           const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _reiniciar,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Intentar de nuevo'),
+          for (var i = 0; i < acciones.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: i == 0
+                  ? FilledButton.icon(
+                      onPressed: () => _ejecutarAccion(acciones[i]),
+                      icon: Icon(
+                        iconoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                        size: 18,
+                      ),
+                      label: Text(
+                        textoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                      ),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed: () => _ejecutarAccion(acciones[i]),
+                      icon: Icon(
+                        iconoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                        size: 18,
+                      ),
+                      label: Text(
+                        textoDeAccion(acciones[i], conFotoGuardada: conFoto),
+                      ),
+                    ),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _ejecutarAccion(AccionError accion) {
+    if (accion == AccionError.reintentar && _imagen != null) {
+      // Reintenta con la misma foto, sin volver a tomarla.
+      context.read<AnalysisProvider>().reiniciar();
+      _analizar(esReintento: true);
+      return;
+    }
+
+    // Cualquier otra acción sale del flujo de esta foto: se borra.
+    _reiniciar();
+    switch (accion) {
+      case AccionError.reintentar:
+      case AccionError.nuevaFoto:
+        break; // Vuelve a la pantalla para tomar o elegir otra foto.
+      case AccionError.premium:
+        context.go('/premium');
+      case AccionError.inicio:
+        context.go('/home');
+      case AccionError.historial:
+        context.go('/history');
+      case AccionError.iniciarSesion:
+        context.go('/login');
+    }
+  }
+}
+
+/// "¿De qué grado es la tarea?" (opcional, 1° a 6°).
+class _SelectorGrado extends StatelessWidget {
+  const _SelectorGrado({
+    required this.seleccionado,
+    required this.habilitado,
+    required this.onCambio,
+  });
+
+  final String? seleccionado;
+  final bool habilitado;
+  final ValueChanged<String?> onCambio;
+
+  static const List<String> _grados = <String>['1', '2', '3', '4', '5', '6'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text(
+            '¿De qué grado es la tarea?',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+              color: AppColors.slate900,
+            ),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Opcional: ayuda a que la guía sea más precisa.',
+            style: TextStyle(color: AppColors.slate500, fontSize: 12),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('No sé'),
+                selected: seleccionado == null,
+                onSelected: habilitado ? (_) => onCambio(null) : null,
+              ),
+              for (final grado in _grados)
+                ChoiceChip(
+                  label: Text('$grado°'),
+                  tooltip: '$grado° de primaria',
+                  selected: seleccionado == grado,
+                  onSelected: habilitado
+                      ? (activo) => onCambio(activo ? grado : null)
+                      : null,
+                ),
+            ],
           ),
         ],
       ),

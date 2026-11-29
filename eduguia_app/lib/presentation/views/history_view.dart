@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/errors/domain_exception.dart';
+import '../../core/errors/network_exceptions.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/entities/tarea.dart';
 import '../../domain/repositories/historial_repository.dart';
+import '../../domain/usecases/edu_guia_use_cases.dart';
 import '../../injection.dart';
 import '../state/analysis_provider.dart';
 import '../state/session_provider.dart';
@@ -19,8 +22,9 @@ class HistoryView extends StatefulWidget {
 class _HistoryViewState extends State<HistoryView> {
   List<Tarea> _tareas = const <Tarea>[];
   bool _cargando = true;
-  bool _inicializado = false;
+  bool _desdeCache = false;
   String? _padreId;
+  bool? _eraPremium;
   String? _error;
 
   @override
@@ -28,79 +32,156 @@ class _HistoryViewState extends State<HistoryView> {
     super.didChangeDependencies();
     final session = context.watch<SessionProvider>();
     final padreId = session.padre?.id;
+    final premium = session.esPremium;
 
-    if (!session.esPremium) {
-      _inicializado = true;
-      _padreId = null;
+    // Los gratuitos no tienen historial: no se le pide nada al servidor.
+    if (!premium) {
+      _padreId = padreId;
+      _eraPremium = false;
       _tareas = const <Tarea>[];
       _error = null;
       _cargando = false;
       return;
     }
 
-    if (!_inicializado || padreId != _padreId) {
-      _inicializado = true;
+    if (padreId != null && (padreId != _padreId || _eraPremium != true)) {
       _padreId = padreId;
-
-      if (padreId == null) {
-        setState(() {
-          _tareas = const <Tarea>[];
-          _error = null;
-          _cargando = session.cargando;
-        });
-      } else {
-        _cargar(padreId);
-      }
+      _eraPremium = true;
+      _cargar(padreId);
     }
   }
 
+  /// El historial se lee del servidor (fuente de verdad). Si no hay conexión
+  /// se muestra la última copia guardada en el teléfono.
   Future<void> _cargar(String padreId) async {
     setState(() {
       _cargando = true;
       _error = null;
     });
 
+    final session = context.read<SessionProvider>();
     try {
-      final tareas = await getIt<HistorialRepository>().obtener(padreId);
+      final tareas =
+          await getIt<EduGuiaUseCases>().obtenerTareasPorPadre(padreId);
+      try {
+        await getIt<HistorialRepository>().reemplazar(padreId, tareas);
+      } catch (_) {
+        // La copia local es opcional.
+      }
       if (!mounted || _padreId != padreId) return;
       setState(() {
         _tareas = tareas;
+        _desdeCache = false;
         _cargando = false;
       });
-    } catch (_) {
+    } on ServerException catch (error) {
+      if (await session.manejarSesionExpirada(error)) return;
+      if (error.esPremiumRequerido) {
+        // El servidor dice que el plan ya no es Premium: se sincroniza.
+        await session.recargar();
+      }
       if (!mounted || _padreId != padreId) return;
       setState(() {
         _cargando = false;
-        _error = 'No se pudo cargar el historial.';
+        _error = error.message;
       });
+    } on DomainException catch (error) {
+      final copia = await _leerCopiaLocal(padreId);
+      if (!mounted || _padreId != padreId) return;
+      setState(() {
+        _cargando = false;
+        _tareas = copia;
+        _desdeCache = copia.isNotEmpty;
+        _error = copia.isEmpty ? error.message : null;
+      });
+    }
+  }
+
+  Future<List<Tarea>> _leerCopiaLocal(String padreId) async {
+    try {
+      return await getIt<HistorialRepository>().obtener(padreId);
+    } catch (_) {
+      return const <Tarea>[];
     }
   }
 
   Future<void> _eliminar(Tarea tarea) async {
     final padreId = _padreId;
     if (padreId == null) return;
+    final confirmado = await _confirmar(
+      titulo: 'Eliminar esta guía',
+      mensaje: 'Se borrará de tu cuenta. Esta acción no se puede deshacer.',
+      accion: 'Eliminar',
+    );
+    if (confirmado != true || !mounted) return;
 
-    await getIt<HistorialRepository>().eliminar(padreId, tarea.id);
-    if (!mounted) return;
-
-    setState(() {
-      _tareas =
-          _tareas.where((item) => item.id != tarea.id).toList(growable: false);
-    });
+    await _borrar(
+      padreId,
+      () => getIt<EduGuiaUseCases>().eliminarTarea(tarea.id),
+      _tareas.where((item) => item.id != tarea.id).toList(growable: false),
+      'Guía eliminada.',
+    );
   }
 
   Future<void> _limpiar() async {
     final padreId = _padreId;
     if (padreId == null) return;
+    final confirmado = await _confirmar(
+      titulo: 'Borrar historial',
+      mensaje: 'Se borrarán todas tus guías guardadas en tu cuenta. '
+          'Esta acción no se puede deshacer.',
+      accion: 'Borrar todo',
+    );
+    if (confirmado != true || !mounted) return;
 
-    final confirmado = await showDialog<bool>(
+    await _borrar(
+      padreId,
+      () => getIt<EduGuiaUseCases>().eliminarHistorial(padreId),
+      const <Tarea>[],
+      'Historial borrado.',
+    );
+  }
+
+  /// Borra en el servidor y, si funcionó, actualiza la lista y la copia local.
+  Future<void> _borrar(
+    String padreId,
+    Future<int> Function() accion,
+    List<Tarea> restantes,
+    String mensajeExito,
+  ) async {
+    final session = context.read<SessionProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await accion();
+      try {
+        await getIt<HistorialRepository>().reemplazar(padreId, restantes);
+      } catch (_) {
+        // La copia local es opcional.
+      }
+      if (!mounted) return;
+      setState(() => _tareas = restantes);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(mensajeExito)));
+      await session.recargar();
+    } on DomainException catch (error) {
+      if (await session.manejarSesionExpirada(error)) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<bool?> _confirmar({
+    required String titulo,
+    required String mensaje,
+    required String accion,
+  }) {
+    return showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Borrar historial'),
-        content: const Text(
-          'Se eliminarán todas las tareas guardadas en este dispositivo. '
-          'Esta acción no se puede deshacer.',
-        ),
+        title: Text(titulo),
+        content: Text(mensaje),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -109,17 +190,11 @@ class _HistoryViewState extends State<HistoryView> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(backgroundColor: AppColors.red600),
-            child: const Text('Borrar'),
+            child: Text(accion),
           ),
         ],
       ),
     );
-
-    if (confirmado != true) return;
-
-    await getIt<HistorialRepository>().limpiar(padreId);
-    if (!mounted) return;
-    setState(() => _tareas = const <Tarea>[]);
   }
 
   void _abrir(Tarea tarea) {
@@ -149,7 +224,31 @@ class _HistoryViewState extends State<HistoryView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   _buildEncabezado(),
+                  if (_tareas.isNotEmpty && !_desdeCache && !_cargando)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _limpiar,
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                        label: const Text('Limpiar historial'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.red600,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 20),
+                  if (_desdeCache && !_cargando)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'Sin conexión: mostramos la última copia guardada.',
+                        style: TextStyle(
+                          color: AppColors.orange600,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   if (_cargando)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 48),
@@ -168,7 +267,7 @@ class _HistoryViewState extends State<HistoryView> {
                       _TarjetaHistorial(
                         tarea: tarea,
                         onTap: () => _abrir(tarea),
-                        onEliminar: () => _eliminar(tarea),
+                        onEliminar: _desdeCache ? null : () => _eliminar(tarea),
                       ),
                 ],
               ),
@@ -234,7 +333,7 @@ class _HistoryViewState extends State<HistoryView> {
                   const SizedBox(height: 20),
                   const _BeneficioPaywall(
                     icono: Icons.history_edu_outlined,
-                    texto: 'Historial guardado en este dispositivo',
+                    texto: 'Tus guías guardadas en tu cuenta',
                   ),
                   const _BeneficioPaywall(
                     icono: Icons.bolt_outlined,
@@ -271,10 +370,10 @@ class _HistoryViewState extends State<HistoryView> {
   }
 
   Widget _buildEncabezado() {
-    return Column(
+    return const Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Text(
+        Text(
           'HISTORIAL',
           style: TextStyle(
             color: AppColors.brand600,
@@ -283,8 +382,8 @@ class _HistoryViewState extends State<HistoryView> {
             fontSize: 12,
           ),
         ),
-        const SizedBox(height: 8),
-        const Text(
+        SizedBox(height: 8),
+        Text(
           'Tareas que ya acompañaste',
           style: TextStyle(
             color: AppColors.slate900,
@@ -293,26 +392,16 @@ class _HistoryViewState extends State<HistoryView> {
             height: 1.15,
           ),
         ),
-        const SizedBox(height: 6),
-        const Text(
+        SizedBox(height: 6),
+        Text(
           'Abre cualquier tarea para repasar el método SEP y las preguntas '
-          'guía. Solo se guarda en este dispositivo.',
+          'guía. Tus guías se guardan en tu cuenta Premium.',
           style: TextStyle(
             color: AppColors.slate500,
             fontSize: 14,
             height: 1.5,
           ),
         ),
-        if (_tareas.isNotEmpty)
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: _limpiar,
-              icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-              label: const Text('Limpiar historial'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.red600),
-            ),
-          ),
       ],
     );
   }
@@ -432,12 +521,14 @@ class _TarjetaHistorial extends StatelessWidget {
   const _TarjetaHistorial({
     required this.tarea,
     required this.onTap,
-    required this.onEliminar,
+    this.onEliminar,
   });
 
   final Tarea tarea;
   final VoidCallback onTap;
-  final VoidCallback onEliminar;
+
+  /// Null cuando no hay conexión (no se puede borrar en el servidor).
+  final VoidCallback? onEliminar;
 
   @override
   Widget build(BuildContext context) {
@@ -487,9 +578,10 @@ class _TarjetaHistorial extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        tarea.temaDetectado.isEmpty
-                            ? tarea.nombreHijo
-                            : '${tarea.nombreHijo} · ${tarea.temaDetectado}',
+                        <String>[
+                          if (tarea.gradoTexto != null) tarea.gradoTexto!,
+                          if (tarea.temaDetectado.isNotEmpty) tarea.temaDetectado,
+                        ].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -508,12 +600,15 @@ class _TarjetaHistorial extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Eliminar del historial',
-                  onPressed: onEliminar,
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  color: AppColors.slate400,
-                ),
+                if (onEliminar != null)
+                  IconButton(
+                    tooltip: 'Eliminar del historial',
+                    onPressed: onEliminar,
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    color: AppColors.slate400,
+                  )
+                else
+                  const Icon(Icons.chevron_right, color: AppColors.slate400),
               ],
             ),
           ),

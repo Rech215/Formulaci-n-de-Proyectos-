@@ -41,9 +41,10 @@ class _RegisterViewState extends State<RegisterView> {
     if (success) {
       context.go('/home');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error al crear la cuenta')),
-      );
+      final mensaje = context.read<SessionProvider>().error ?? 'Error al crear la cuenta.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(mensaje)));
     }
   }
 
@@ -148,8 +149,8 @@ class _RegisterViewState extends State<RegisterView> {
                           ),
                         ),
                       ),
-                      validator: (valor) => (valor ?? '').length < 6
-                          ? 'Usa al menos 6 caracteres.'
+                      validator: (valor) => (valor ?? '').length < 8
+                          ? 'Usa al menos 8 caracteres.'
                           : null,
                     ),
                     const SizedBox(height: 22),

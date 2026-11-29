@@ -35,14 +35,19 @@ enum EstadoSuscripcion {
   }
 }
 
+/// Plan vigente y cupo de análisis del día.
+///
+/// El servidor es la fuente de verdad del cupo (`usadosHoy`, `limiteDiario`);
+/// la app solo lo muestra.
 class Suscripcion {
   const Suscripcion._({
     required this.id,
     required this.padreId,
     required this.tipoPlan,
     required this.estado,
-    required this.consultasUsadas,
-    required this.limiteConsultas,
+    required this.usadosHoy,
+    required this.limiteDiario,
+    required this.reiniciaEn,
     required this.fechaInicio,
     required this.fechaRenovacion,
   });
@@ -52,8 +57,9 @@ class Suscripcion {
     required String padreId,
     TipoPlan tipoPlan = TipoPlan.gratuito,
     EstadoSuscripcion estado = EstadoSuscripcion.activa,
-    int consultasUsadas = 0,
-    int? limiteConsultas,
+    int usadosHoy = 0,
+    int? limiteDiario,
+    DateTime? reiniciaEn,
     DateTime? fechaInicio,
     DateTime? fechaRenovacion,
   }) {
@@ -68,23 +74,22 @@ class Suscripcion {
     if (padreIdLimpio.isEmpty) {
       throw const DomainException('La suscripción debe pertenecer a un padre.');
     }
-    if (consultasUsadas < 0) {
+    if (usadosHoy < 0) {
       throw const DomainException(
-        'Las consultas usadas no pueden ser negativas.',
+        'Los análisis usados no pueden ser negativos.',
       );
     }
-
-    final inicio = fechaInicio ?? DateTime.now();
 
     return Suscripcion._(
       id: idLimpio,
       padreId: padreIdLimpio,
       tipoPlan: tipoPlan,
       estado: estado,
-      consultasUsadas: consultasUsadas,
-      limiteConsultas: null,
-      fechaInicio: inicio,
-      fechaRenovacion: fechaRenovacion ?? _calcularRenovacion(tipoPlan, inicio),
+      usadosHoy: usadosHoy,
+      limiteDiario: limiteDiario ?? limiteDiarioDe(tipoPlan),
+      reiniciaEn: reiniciaEn,
+      fechaInicio: fechaInicio ?? DateTime.now(),
+      fechaRenovacion: fechaRenovacion,
     );
   }
 
@@ -93,42 +98,26 @@ class Suscripcion {
   static const int escaneosDiariosPremium = 10;
   static const Object _sinCambio = Object();
 
+  static int limiteDiarioDe(TipoPlan plan) =>
+      plan == TipoPlan.premium ? escaneosDiariosPremium : escaneosDiariosGratis;
+
   final String id;
   final String padreId;
   final TipoPlan tipoPlan;
   final EstadoSuscripcion estado;
-  final int consultasUsadas;
-  final int? limiteConsultas;
+  final int usadosHoy;
+  final int limiteDiario;
+  final DateTime? reiniciaEn;
   final DateTime fechaInicio;
   final DateTime? fechaRenovacion;
 
   bool get esPremium => tipoPlan == TipoPlan.premium;
 
-  bool get esIlimitada => limiteConsultas == null;
+  int get restantesHoy => math.max(0, limiteDiario - usadosHoy);
 
-  int get limiteEscaneosDiarios =>
-      esPremium ? escaneosDiariosPremium : escaneosDiariosGratis;
+  bool get puedeAnalizarHoy => restantesHoy > 0;
 
   int get precioMensual => esPremium ? precioPremiumMxn : 0;
-
-  int? get consultasRestantes {
-    final limite = limiteConsultas;
-    if (limite == null) return null;
-    return math.max(0, limite - consultasUsadas);
-  }
-
-  bool puedeConsultar() {
-    if (estado != EstadoSuscripcion.activa) return false;
-    final limite = limiteConsultas;
-    return limite == null || consultasUsadas < limite;
-  }
-
-  Suscripcion registrarConsulta() {
-    if (estado != EstadoSuscripcion.activa) {
-      throw const DomainException('La suscripción no está activa.');
-    }
-    return copyWith(consultasUsadas: consultasUsadas + 1);
-  }
 
   Suscripcion actualizarPlan(TipoPlan nuevoPlan) {
     if (nuevoPlan == tipoPlan) {
@@ -136,9 +125,11 @@ class Suscripcion {
     }
     return copyWith(
       tipoPlan: nuevoPlan,
-      limiteConsultas: null,
+      limiteDiario: limiteDiarioDe(nuevoPlan),
       estado: EstadoSuscripcion.activa,
-      fechaRenovacion: _calcularRenovacion(nuevoPlan, DateTime.now()),
+      fechaRenovacion: nuevoPlan == TipoPlan.premium
+          ? DateTime.now().add(const Duration(days: 30))
+          : null,
     );
   }
 
@@ -146,33 +137,19 @@ class Suscripcion {
     if (estado == EstadoSuscripcion.cancelada) {
       throw const DomainException('La suscripción ya está cancelada.');
     }
-    return copyWith(estado: EstadoSuscripcion.cancelada);
-  }
-
-  Suscripcion reiniciarCiclo() {
     return copyWith(
-      consultasUsadas: 0,
-      fechaRenovacion: estado == EstadoSuscripcion.activa
-          ? _calcularRenovacion(tipoPlan, DateTime.now())
-          : fechaRenovacion,
-    );
-  }
-
-  Suscripcion reactivar() {
-    if (estado == EstadoSuscripcion.activa) {
-      throw const DomainException('La suscripción ya está activa.');
-    }
-    return copyWith(
-      estado: EstadoSuscripcion.activa,
-      fechaRenovacion: _calcularRenovacion(tipoPlan, DateTime.now()),
+      estado: EstadoSuscripcion.cancelada,
+      tipoPlan: TipoPlan.gratuito,
+      limiteDiario: escaneosDiariosGratis,
     );
   }
 
   Suscripcion copyWith({
     TipoPlan? tipoPlan,
     EstadoSuscripcion? estado,
-    int? consultasUsadas,
-    Object? limiteConsultas = _sinCambio,
+    int? usadosHoy,
+    int? limiteDiario,
+    Object? reiniciaEn = _sinCambio,
     Object? fechaRenovacion = _sinCambio,
   }) {
     return Suscripcion(
@@ -180,10 +157,11 @@ class Suscripcion {
       padreId: padreId,
       tipoPlan: tipoPlan ?? this.tipoPlan,
       estado: estado ?? this.estado,
-      consultasUsadas: consultasUsadas ?? this.consultasUsadas,
-      limiteConsultas: identical(limiteConsultas, _sinCambio)
-          ? this.limiteConsultas
-          : limiteConsultas as int?,
+      usadosHoy: usadosHoy ?? this.usadosHoy,
+      limiteDiario: limiteDiario ?? this.limiteDiario,
+      reiniciaEn: identical(reiniciaEn, _sinCambio)
+          ? this.reiniciaEn
+          : reiniciaEn as DateTime?,
       fechaInicio: fechaInicio,
       fechaRenovacion: identical(fechaRenovacion, _sinCambio)
           ? this.fechaRenovacion
@@ -196,31 +174,28 @@ class Suscripcion {
         'padreId': padreId,
         'tipoPlan': tipoPlan.value,
         'estado': estado.value,
-        'consultasUsadas': consultasUsadas,
-        'limiteConsultas': limiteConsultas ?? -1,
+        'esPremium': esPremium,
+        'usadosHoy': usadosHoy,
+        'limiteDiario': limiteDiario,
+        'restantes': restantesHoy,
+        'reiniciaEn': reiniciaEn?.toIso8601String(),
         'fechaInicio': fechaInicio.toIso8601String(),
         'fechaRenovacion': fechaRenovacion?.toIso8601String(),
       };
 
   factory Suscripcion.fromJson(Map<String, dynamic> json) {
-    final limiteRaw = (json['limiteConsultas'] as num?)?.toInt();
-    final fechaRenovacionRaw = json['fechaRenovacion'] as String?;
+    final plan = TipoPlan.fromValue(json['tipoPlan'] as String?);
     return Suscripcion(
       id: json['id'] as String? ?? '',
       padreId: json['padreId'] as String? ?? '',
-      tipoPlan: TipoPlan.fromValue(json['tipoPlan'] as String?),
+      tipoPlan: plan,
       estado: EstadoSuscripcion.fromValue(json['estado'] as String?),
-      consultasUsadas: (json['consultasUsadas'] as num?)?.toInt() ?? 0,
-      limiteConsultas: limiteRaw == null || limiteRaw == -1 ? null : limiteRaw,
+      usadosHoy: (json['usadosHoy'] as num?)?.toInt() ?? 0,
+      limiteDiario: (json['limiteDiario'] as num?)?.toInt(),
+      reiniciaEn: DateTime.tryParse(json['reiniciaEn'] as String? ?? ''),
       fechaInicio: DateTime.tryParse(json['fechaInicio'] as String? ?? ''),
-      fechaRenovacion: fechaRenovacionRaw == null
-          ? null
-          : DateTime.tryParse(fechaRenovacionRaw),
+      fechaRenovacion:
+          DateTime.tryParse(json['fechaRenovacion'] as String? ?? ''),
     );
-  }
-
-  static DateTime? _calcularRenovacion(TipoPlan plan, DateTime desde) {
-    if (plan == TipoPlan.gratuito) return null;
-    return DateTime(desde.year, desde.month + 1, desde.day);
   }
 }

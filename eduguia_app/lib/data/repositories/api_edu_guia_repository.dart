@@ -1,4 +1,3 @@
-import '../../domain/entities/hijo.dart';
 import '../../domain/entities/padre.dart';
 import '../../domain/entities/resumen_uso.dart';
 import '../../domain/entities/suscripcion.dart';
@@ -7,17 +6,22 @@ import '../../domain/repositories/edu_guia_repository.dart';
 import '../remote/api_client.dart';
 import '../remote/api_exception.dart';
 
+/// Repositorio contra el backend Node.js (ver `backend/openapi.yaml`).
 class ApiEduGuiaRepository implements BaseEduGuiaRepository {
-  ApiEduGuiaRepository({required ApiClient apiClient}) : _api = apiClient;
+  ApiEduGuiaRepository({
+    required ApiClient apiClient,
+    Duration analysisTimeout = const Duration(seconds: 120),
+  })  : _api = apiClient,
+        _analysisTimeout = analysisTimeout;
 
   final ApiClient _api;
+  final Duration _analysisTimeout;
 
   @override
   Future<Padre> registrarPadre({
     required String nombre,
     required String correo,
     required String password,
-    List<Hijo> hijos = const <Hijo>[],
   }) async {
     final datos = await _api.postJson(
       '/auth/registro',
@@ -25,7 +29,6 @@ class ApiEduGuiaRepository implements BaseEduGuiaRepository {
         'nombre': nombre,
         'correo': correo,
         'password': password,
-        'hijos': hijos.map((hijo) => hijo.toJson()).toList(growable: false),
       },
     );
 
@@ -73,71 +76,22 @@ class ApiEduGuiaRepository implements BaseEduGuiaRepository {
   }
 
   @override
-  Future<Padre> agregarHijo(String padreId, Hijo hijo) async {
-    final datos = await _api.postJson('/hijos', body: hijo.toJson());
-    return _padreDesde(datos['padre']);
-  }
-
-  @override
-  Future<Padre> eliminarHijo(String padreId, String nombreHijo) async {
-    final nombre = Uri.encodeQueryComponent(nombreHijo);
-    final datos = await _api.deleteJson('/hijos?nombre=$nombre');
-    return _padreDesde(datos['padre']);
-  }
-
-  @override
   Future<Tarea> analizarTarea({
     required String padreId,
     required String imagenPath,
-    required String nombreHijo,
-    String materiaSugerida = '',
+    String? gradoEscolar,
   }) async {
     final datos = await _api.postMultipart(
       '/tareas/analizar',
       fields: <String, String>{
-        'nombreHijo': nombreHijo,
-        'materiaSugerida': materiaSugerida,
+        if (gradoEscolar != null && gradoEscolar.isNotEmpty)
+          'gradoEscolar': gradoEscolar,
       },
       filePath: imagenPath,
+      timeout: _analysisTimeout,
     );
 
     return _tareaDesde(datos['tarea']);
-  }
-
-  @override
-  Future<Tarea> crearTarea({
-    required String padreId,
-    required String imagenUrl,
-    required String nombreHijo,
-  }) {
-    throw UnsupportedError(
-      'El backend analiza la tarea en una sola operación. '
-      'Usa analizarTarea().',
-    );
-  }
-
-  @override
-  Future<Tarea> iniciarAnalisisTarea(String tareaId) {
-    throw UnsupportedError(
-      'El backend controla el estado del análisis. Usa analizarTarea().',
-    );
-  }
-
-  @override
-  Future<Tarea> completarAnalisisTarea(
-    String tareaId,
-    ResultadoAnalisis resultado,
-  ) {
-    throw UnsupportedError(
-      'El backend genera el resultado. Usa analizarTarea().',
-    );
-  }
-
-  @override
-  Future<Tarea> marcarErrorTarea(String tareaId, String mensaje) {
-    throw UnsupportedError(
-      'El backend controla el estado del análisis. Usa analizarTarea().',
-    );
   }
 
   @override
@@ -159,6 +113,19 @@ class ApiEduGuiaRepository implements BaseEduGuiaRepository {
   Future<Tarea> obtenerTarea(String tareaId) async {
     final datos = await _api.getJson('/tareas/${Uri.encodeComponent(tareaId)}');
     return _tareaDesde(datos['tarea']);
+  }
+
+  @override
+  Future<int> eliminarTarea(String tareaId) async {
+    final datos =
+        await _api.deleteJson('/tareas/${Uri.encodeComponent(tareaId)}');
+    return (datos['eliminadas'] as num?)?.toInt() ?? 0;
+  }
+
+  @override
+  Future<int> eliminarHistorial(String padreId) async {
+    final datos = await _api.deleteJson('/tareas');
+    return (datos['eliminadas'] as num?)?.toInt() ?? 0;
   }
 
   @override
@@ -188,24 +155,9 @@ class ApiEduGuiaRepository implements BaseEduGuiaRepository {
   }
 
   @override
-  Future<bool> puedeConsultar(String padreId) async {
-    final suscripcion = await obtenerSuscripcion(padreId);
-    return suscripcion.puedeConsultar();
-  }
-
-  @override
   Future<ResumenUso> obtenerResumenUso(String padreId) async {
     final datos = await _api.getJson('/resumen');
-    final resumen = datos['resumen'];
-
-    if (resumen is! Map) {
-      throw const ApiException(
-        'El servidor devolvió un resumen con formato inválido.',
-        code: 'RESPUESTA_INVALIDA',
-      );
-    }
-
-    return ResumenUso.fromJson(Map<String, dynamic>.from(resumen));
+    return ResumenUso.fromJson(_mapa(datos['resumen'], 'el resumen'));
   }
 
   Future<void> _guardarToken(Map<String, dynamic> datos) async {
@@ -219,17 +171,13 @@ class ApiEduGuiaRepository implements BaseEduGuiaRepository {
     await _api.guardarToken(token);
   }
 
-  Padre _padreDesde(dynamic valor) {
-    return Padre.fromJson(_mapa(valor, 'perfil'));
-  }
+  Padre _padreDesde(dynamic valor) => Padre.fromJson(_mapa(valor, 'el perfil'));
 
   Suscripcion _suscripcionDesde(dynamic valor) {
-    return Suscripcion.fromJson(_mapa(valor, 'suscripción'));
+    return Suscripcion.fromJson(_mapa(valor, 'la suscripción'));
   }
 
-  Tarea _tareaDesde(dynamic valor) {
-    return Tarea.fromJson(_mapa(valor, 'tarea'));
-  }
+  Tarea _tareaDesde(dynamic valor) => Tarea.fromJson(_mapa(valor, 'la guía'));
 
   Map<String, dynamic> _mapa(dynamic valor, String nombre) {
     if (valor is! Map) {

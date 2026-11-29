@@ -1,8 +1,6 @@
 import '../../core/errors/domain_exception.dart';
 
 enum EstadoTarea {
-  pendiente('PENDIENTE'),
-  analizando('ANALIZANDO'),
   completada('COMPLETADA'),
   error('ERROR');
 
@@ -13,242 +11,230 @@ enum EstadoTarea {
   static EstadoTarea fromValue(String? value) {
     return EstadoTarea.values.firstWhere(
       (estado) => estado.value == value,
-      orElse: () => EstadoTarea.pendiente,
+      orElse: () => EstadoTarea.completada,
     );
   }
 }
 
-class ResultadoAnalisis {
-  const ResultadoAnalisis._({
-    required this.materia,
-    required this.temaDetectado,
-    required this.metodoSep,
-    required this.preguntasGuia,
+List<String> _textos(dynamic valor) {
+  if (valor is! List) return const <String>[];
+  return List<String>.unmodifiable(
+    valor.map((item) => item.toString().trim()).where((t) => t.isNotEmpty),
+  );
+}
+
+String _texto(dynamic valor) => valor is String ? valor.trim() : '';
+
+/// Sección "para el papá" de la guía.
+class ParaElPapa {
+  const ParaElPapa({
+    this.queEstaAprendiendo = '',
+    this.comoLoEnsenaLaEscuela = '',
+    this.erroresComunes = const <String>[],
   });
 
-  factory ResultadoAnalisis({
-    required String materia,
-    required String temaDetectado,
-    required String metodoSep,
-    required List<String> preguntasGuia,
-  }) {
-    final materiaLimpia = materia.trim();
-    final temaLimpio = temaDetectado.trim();
-    final metodoLimpio = metodoSep.trim();
-    final preguntasLimpias = preguntasGuia
-        .map((pregunta) => pregunta.trim())
-        .where((pregunta) => pregunta.isNotEmpty)
-        .toList(growable: false);
+  final String queEstaAprendiendo;
+  final String comoLoEnsenaLaEscuela;
+  final List<String> erroresComunes;
 
-    if (materiaLimpia.isEmpty || temaLimpio.isEmpty) {
-      throw const DomainException(
-        'El resultado del análisis debe incluir materia y tema detectado.',
+  Map<String, dynamic> toJson() => {
+        'queEstaAprendiendo': queEstaAprendiendo,
+        'comoLoEnsenaLaEscuela': comoLoEnsenaLaEscuela,
+        'erroresComunes': erroresComunes,
+      };
+
+  factory ParaElPapa.fromJson(Map<String, dynamic> json) => ParaElPapa(
+        queEstaAprendiendo: _texto(json['queEstaAprendiendo']),
+        comoLoEnsenaLaEscuela: _texto(json['comoLoEnsenaLaEscuela']),
+        erroresComunes: _textos(json['erroresComunes']),
       );
-    }
-    if (preguntasLimpias.isEmpty) {
-      throw const DomainException(
-        'El resultado debe incluir al menos una pregunta guía.',
+}
+
+/// Ejercicio parecido (con otros números) resuelto paso a paso.
+class EjemploParecido {
+  const EjemploParecido({
+    this.planteamiento = '',
+    this.pasos = const <String>[],
+  });
+
+  final String planteamiento;
+  final List<String> pasos;
+
+  Map<String, dynamic> toJson() => {
+        'planteamiento': planteamiento,
+        'pasos': pasos,
+      };
+
+  factory EjemploParecido.fromJson(Map<String, dynamic> json) =>
+      EjemploParecido(
+        planteamiento: _texto(json['planteamiento']),
+        pasos: _textos(json['pasos']),
       );
-    }
+}
 
-    return ResultadoAnalisis._(
-      materia: materiaLimpia,
-      temaDetectado: temaLimpio,
-      metodoSep: metodoLimpio,
-      preguntasGuia: List<String>.unmodifiable(preguntasLimpias),
-    );
-  }
+/// Un ejercicio de la foto: qué pide, pistas y preguntas guía (sin respuesta).
+class EjercicioGuia {
+  const EjercicioGuia({
+    this.queSePide = '',
+    this.pistas = const <String>[],
+    this.preguntasGuia = const <String>[],
+  });
 
-  final String materia;
-  final String temaDetectado;
-  final String metodoSep;
+  final String queSePide;
+  final List<String> pistas;
   final List<String> preguntasGuia;
 
   Map<String, dynamic> toJson() => {
-        'materia': materia,
-        'temaDetectado': temaDetectado,
-        'metodoSEP': metodoSep,
+        'queSePide': queSePide,
+        'pistas': pistas,
         'preguntasGuia': preguntasGuia,
       };
 
-  factory ResultadoAnalisis.fromJson(Map<String, dynamic> json) {
-    final preguntas =
-        json['preguntasGuia'] as List<dynamic>? ?? const <dynamic>[];
-    return ResultadoAnalisis(
-      materia: json['materia'] as String? ?? '',
-      temaDetectado: json['temaDetectado'] as String? ?? '',
-      metodoSep: json['metodoSEP'] as String? ?? '',
-      preguntasGuia: preguntas.map((item) => item.toString()).toList(),
-    );
-  }
+  factory EjercicioGuia.fromJson(Map<String, dynamic> json) => EjercicioGuia(
+        queSePide: _texto(json['queSePide']),
+        pistas: _textos(json['pistas']),
+        preguntasGuia: _textos(json['preguntasGuia']),
+      );
 }
 
+/// Guía pedagógica de una tarea analizada (contrato de `backend/openapi.yaml`).
+///
+/// Privacidad: no contiene la foto (ni su ruta) ni datos del niño.
+/// Si [fueraDeAlcance] es true, la guía no se guardó y solo se muestra
+/// [mensaje].
 class Tarea {
   const Tarea._({
     required this.id,
-    required this.padreId,
-    required this.imagenUrl,
     required this.estado,
-    required this.materia,
-    required this.temaDetectado,
-    required this.metodoSep,
-    required this.preguntasGuia,
     required this.fechaCreacion,
-    required this.nombreHijo,
-    required this.mensajeError,
+    required this.gradoEscolar,
+    required this.fueraDeAlcance,
+    required this.mensaje,
+    required this.materia,
+    required this.tema,
+    required this.gradoEstimado,
+    required this.paraElPapa,
+    required this.ejemploParecido,
+    required this.ejercicios,
+    required this.paraElNino,
   });
 
   factory Tarea({
     required String id,
-    required String padreId,
-    required String imagenUrl,
-    required String nombreHijo,
-    EstadoTarea estado = EstadoTarea.pendiente,
-    String materia = '',
-    String temaDetectado = '',
-    String metodoSep = '',
-    List<String> preguntasGuia = const <String>[],
+    EstadoTarea estado = EstadoTarea.completada,
     DateTime? fechaCreacion,
-    String? mensajeError,
+    String? gradoEscolar,
+    bool fueraDeAlcance = false,
+    String mensaje = '',
+    String materia = '',
+    String tema = '',
+    String gradoEstimado = '',
+    ParaElPapa paraElPapa = const ParaElPapa(),
+    EjemploParecido ejemploParecido = const EjemploParecido(),
+    List<EjercicioGuia> ejercicios = const <EjercicioGuia>[],
+    String paraElNino = '',
   }) {
     final idLimpio = id.trim();
-    final padreIdLimpio = padreId.trim();
-    final urlLimpia = imagenUrl.trim();
-    final nombreHijoLimpio = nombreHijo.trim();
-
-    if (idLimpio.isEmpty) {
+    if (idLimpio.isEmpty && !fueraDeAlcance) {
       throw const DomainException('La tarea debe tener un identificador.');
     }
-    if (padreIdLimpio.isEmpty) {
-      throw const DomainException('La tarea debe pertenecer a un padre.');
-    }
-    if (urlLimpia.isEmpty) {
-      throw const DomainException('La URL de la imagen no puede estar vacía.');
-    }
-    if (nombreHijoLimpio.isEmpty) {
-      throw const DomainException('La tarea debe indicar el nombre del hijo.');
-    }
+    final grado = gradoEscolar?.trim();
 
     return Tarea._(
       id: idLimpio,
-      padreId: padreIdLimpio,
-      imagenUrl: urlLimpia,
       estado: estado,
-      materia: materia.trim(),
-      temaDetectado: temaDetectado.trim(),
-      metodoSep: metodoSep.trim(),
-      preguntasGuia: List<String>.unmodifiable(preguntasGuia),
       fechaCreacion: fechaCreacion ?? DateTime.now(),
-      nombreHijo: nombreHijoLimpio,
-      mensajeError: mensajeError,
+      gradoEscolar: grado == null || grado.isEmpty ? null : grado,
+      fueraDeAlcance: fueraDeAlcance,
+      mensaje: mensaje.trim(),
+      materia: materia.trim(),
+      tema: tema.trim(),
+      gradoEstimado: gradoEstimado.trim(),
+      paraElPapa: paraElPapa,
+      ejemploParecido: ejemploParecido,
+      ejercicios: List<EjercicioGuia>.unmodifiable(ejercicios),
+      paraElNino: paraElNino.trim(),
     );
   }
-
-  static const Object _sinCambio = Object();
 
   final String id;
-  final String padreId;
-  final String imagenUrl;
   final EstadoTarea estado;
-  final String materia;
-  final String temaDetectado;
-  final String metodoSep;
-  final List<String> preguntasGuia;
   final DateTime fechaCreacion;
-  final String nombreHijo;
-  final String? mensajeError;
 
-  bool get esFinal =>
-      estado == EstadoTarea.completada || estado == EstadoTarea.error;
+  /// Grado de primaria que eligió el papá ("1" a "6"), si lo indicó.
+  final String? gradoEscolar;
+  final bool fueraDeAlcance;
+  final String mensaje;
+  final String materia;
+  final String tema;
+  final String gradoEstimado;
+  final ParaElPapa paraElPapa;
+  final EjemploParecido ejemploParecido;
+  final List<EjercicioGuia> ejercicios;
+  final String paraElNino;
 
-  Tarea iniciarAnalisis() {
-    if (estado != EstadoTarea.pendiente) {
-      throw DomainException(
-        'No se puede iniciar análisis: la tarea está en estado "${estado.value}".',
+  String? get gradoTexto =>
+      gradoEscolar == null ? null : '$gradoEscolar° de primaria';
+
+  /// Alias usados por las pantallas existentes.
+  String get temaDetectado => tema;
+
+  String get metodoSep => paraElPapa.comoLoEnsenaLaEscuela;
+
+  List<String> get preguntasGuia => List<String>.unmodifiable(
+        ejercicios.expand((ejercicio) => ejercicio.preguntasGuia),
       );
-    }
-    return copyWith(estado: EstadoTarea.analizando);
-  }
-
-  Tarea completarAnalisis(ResultadoAnalisis resultado) {
-    if (estado != EstadoTarea.analizando) {
-      throw DomainException(
-        'No se puede completar: la tarea está en estado "${estado.value}".',
-      );
-    }
-    return copyWith(
-      estado: EstadoTarea.completada,
-      materia: resultado.materia,
-      temaDetectado: resultado.temaDetectado,
-      metodoSep: resultado.metodoSep,
-      preguntasGuia: resultado.preguntasGuia,
-      mensajeError: null,
-    );
-  }
-
-  Tarea marcarError(String mensaje) {
-    if (estado == EstadoTarea.completada) {
-      throw const DomainException(
-        'No se puede marcar error en una tarea ya completada.',
-      );
-    }
-    return copyWith(estado: EstadoTarea.error, mensajeError: mensaje.trim());
-  }
-
-  Tarea copyWith({
-    EstadoTarea? estado,
-    String? materia,
-    String? temaDetectado,
-    String? metodoSep,
-    List<String>? preguntasGuia,
-    Object? mensajeError = _sinCambio,
-  }) {
-    return Tarea(
-      id: id,
-      padreId: padreId,
-      imagenUrl: imagenUrl,
-      nombreHijo: nombreHijo,
-      estado: estado ?? this.estado,
-      materia: materia ?? this.materia,
-      temaDetectado: temaDetectado ?? this.temaDetectado,
-      metodoSep: metodoSep ?? this.metodoSep,
-      preguntasGuia: preguntasGuia ?? this.preguntasGuia,
-      fechaCreacion: fechaCreacion,
-      mensajeError: identical(mensajeError, _sinCambio)
-          ? this.mensajeError
-          : mensajeError as String?,
-    );
-  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'padreId': padreId,
-        'imagenUrl': imagenUrl,
         'estado': estado.value,
-        'materia': materia,
-        'temaDetectado': temaDetectado,
-        'metodoSEP': metodoSep,
-        'preguntasGuia': preguntasGuia,
-        'nombreHijo': nombreHijo,
         'fechaCreacion': fechaCreacion.toIso8601String(),
-        'mensajeError': mensajeError,
+        'gradoEscolar': gradoEscolar,
+        'fueraDeAlcance': fueraDeAlcance,
+        'mensaje': mensaje,
+        'materia': materia,
+        'tema': tema,
+        'gradoEstimado': gradoEstimado,
+        'paraElPapa': paraElPapa.toJson(),
+        'ejemploParecido': ejemploParecido.toJson(),
+        'ejercicios': ejercicios.map((e) => e.toJson()).toList(growable: false),
+        'paraElNino': paraElNino,
       };
 
   factory Tarea.fromJson(Map<String, dynamic> json) {
-    final preguntas =
-        json['preguntasGuia'] as List<dynamic>? ?? const <dynamic>[];
+    Map<String, dynamic> mapa(dynamic valor) =>
+        valor is Map ? Map<String, dynamic>.from(valor) : <String, dynamic>{};
+
+    // Compatibilidad con guías guardadas antes (método SEP + 3 preguntas).
+    final metodoAnterior = _texto(json['metodoSEP']);
+    final preguntasAnteriores = _textos(json['preguntasGuia']);
+    final paraElPapa = json['paraElPapa'] is Map
+        ? ParaElPapa.fromJson(mapa(json['paraElPapa']))
+        : ParaElPapa(comoLoEnsenaLaEscuela: metodoAnterior);
+    final ejercicios = json['ejercicios'] is List
+        ? (json['ejercicios'] as List)
+            .map((item) => EjercicioGuia.fromJson(mapa(item)))
+            .toList(growable: false)
+        : preguntasAnteriores.isEmpty
+            ? const <EjercicioGuia>[]
+            : <EjercicioGuia>[EjercicioGuia(preguntasGuia: preguntasAnteriores)];
+
     return Tarea(
       id: json['id'] as String? ?? '',
-      padreId: json['padreId'] as String? ?? '',
-      imagenUrl: json['imagenUrl'] as String? ?? '',
-      nombreHijo: json['nombreHijo'] as String? ?? '',
       estado: EstadoTarea.fromValue(json['estado'] as String?),
-      materia: json['materia'] as String? ?? '',
-      temaDetectado: json['temaDetectado'] as String? ?? '',
-      metodoSep: json['metodoSEP'] as String? ?? '',
-      preguntasGuia: preguntas.map((item) => item.toString()).toList(),
       fechaCreacion: DateTime.tryParse(json['fechaCreacion'] as String? ?? ''),
-      mensajeError: json['mensajeError'] as String?,
+      gradoEscolar: json['gradoEscolar'] as String?,
+      fueraDeAlcance: json['fueraDeAlcance'] == true,
+      mensaje: _texto(json['mensaje']),
+      materia: _texto(json['materia']),
+      tema: _texto(json['tema']).isNotEmpty
+          ? _texto(json['tema'])
+          : _texto(json['temaDetectado']),
+      gradoEstimado: _texto(json['gradoEstimado']),
+      paraElPapa: paraElPapa,
+      ejemploParecido: EjemploParecido.fromJson(mapa(json['ejemploParecido'])),
+      ejercicios: ejercicios,
+      paraElNino: _texto(json['paraElNino']),
     );
   }
 }

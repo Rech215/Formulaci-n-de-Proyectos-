@@ -3,18 +3,16 @@ import express from 'express';
 import { loginSchema, registroSchema } from '../../../application/validators.js';
 import { crearAuthController } from '../controllers/auth.controller.js';
 import { asyncHandler } from '../middlewares/asyncHandler.js';
-import { crearAutenticacion } from '../middlewares/autenticacion.js';
 import { validar } from '../middlewares/validar.js';
 
 export function crearAuthRoutes({
   authService,
-  padreRepository,
-  hijoRepository,
+  suscripcionService,
+  autenticacion,
   limits,
 }) {
   const router = express.Router();
-  const controller = crearAuthController({ authService, hijoRepository });
-  const autenticacion = crearAutenticacion({ authService, padreRepository });
+  const controller = crearAuthController({ authService, suscripcionService });
 
   router.post(
     '/registro',
@@ -30,11 +28,7 @@ export function crearAuthRoutes({
     asyncHandler(controller.iniciarSesion),
   );
 
-  router.get(
-    '/perfil',
-    autenticacion,
-    asyncHandler(controller.perfil),
-  );
+  router.get('/perfil', autenticacion, asyncHandler(controller.perfil));
 
   return router;
 }

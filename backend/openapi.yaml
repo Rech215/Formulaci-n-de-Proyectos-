@@ -1,18 +1,27 @@
 openapi: 3.0.3
 info:
   title: EduGuía API
-  version: 1.0.0
+  version: 2.0.0
   description: |
-    API para registrar familias, analizar tareas escolares con IA multimodal y
-    gestionar la suscripción Premium. La imagen de la tarea nunca se guarda:
-    se procesa en memoria y se sobrescribe con ceros al terminar.
+    API de EduGuía. Un papá (o tutor) se registra solo con sus datos, toma una
+    foto de la tarea de primaria y recibe una guía para acompañar a su hijo,
+    nunca la respuesta final.
+
+    Reglas principales:
+    - No se piden ni se guardan datos del niño (nombre, edad).
+    - Límite diario controlado en el servidor: 2 análisis (Gratuito) o 10
+      (Premium). El día se corta a medianoche de America/Mexico_City.
+    - El historial de guías es exclusivo de Premium.
+    - La foto se procesa en memoria, sin metadatos EXIF, y nunca se guarda.
+
+    Todos los errores usan el formato `{ error: { code, message, details } }`;
+    `message` está pensado para mostrarse tal cual al papá.
 servers:
   - url: http://localhost:3000/api
     description: Desarrollo local
 tags:
   - name: Salud
   - name: Autenticación
-  - name: Hijos
   - name: Tareas
   - name: Resumen
   - name: Suscripción
@@ -43,7 +52,7 @@ paths:
   /auth/registro:
     post:
       tags: [Autenticación]
-      summary: Registra un padre o tutor y sus hijos
+      summary: Registra al papá o tutor (sin datos del niño)
       requestBody:
         required: true
         content:
@@ -89,12 +98,12 @@ paths:
   /auth/perfil:
     get:
       tags: [Autenticación]
-      summary: Obtiene el perfil del padre autenticado
+      summary: Obtiene el perfil del papá autenticado
       security:
         - bearerAuth: []
       responses:
         '200':
-          description: Perfil actualizado
+          description: Perfil
           content:
             application/json:
               schema:
@@ -105,111 +114,26 @@ paths:
                     $ref: '#/components/schemas/Padre'
         '401':
           $ref: '#/components/responses/NoAutorizado'
-  /hijos:
-    get:
-      tags: [Hijos]
-      summary: Lista los hijos del padre autenticado
-      security:
-        - bearerAuth: []
-      responses:
-        '200':
-          description: Lista de hijos
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [hijos]
-                properties:
-                  hijos:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Hijo'
-        '401':
-          $ref: '#/components/responses/NoAutorizado'
-    post:
-      tags: [Hijos]
-      summary: Agrega un hijo
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/HijoInput'
-      responses:
-        '201':
-          description: Hijo agregado
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [padre]
-                properties:
-                  padre:
-                    $ref: '#/components/schemas/Padre'
-        '409':
-          $ref: '#/components/responses/Conflicto'
-        '422':
-          $ref: '#/components/responses/Validacion'
-    delete:
-      tags: [Hijos]
-      summary: Elimina un hijo por nombre
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: nombre
-          in: query
-          required: true
-          schema:
-            type: string
-          example: Mateo
-      responses:
-        '200':
-          description: Hijo eliminado
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [padre]
-                properties:
-                  padre:
-                    $ref: '#/components/schemas/Padre'
-        '404':
-          $ref: '#/components/responses/NoEncontrado'
-  /hijos/{hijoId}:
-    delete:
-      tags: [Hijos]
-      summary: Elimina un hijo por identificador
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: hijoId
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Hijo eliminado
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [padre]
-                properties:
-                  padre:
-                    $ref: '#/components/schemas/Padre'
-        '404':
-          $ref: '#/components/responses/NoEncontrado'
   /tareas/analizar:
     post:
       tags: [Tareas]
-      summary: Analiza una tarea escolar con IA multimodal
+      summary: Analiza la foto de una tarea y devuelve una guía
       description: |
-        La imagen se recibe en memoria. El servidor devuelve un método de
-        estudio y preguntas guía, nunca la respuesta final. Los escaneos son
-        ilimitados; el uso se registra solo como estadística.
+        Reserva un análisis del cupo diario antes de llamar a la IA. Si el
+        análisis falla, la reserva se libera y no se cobra.
+
+        La IA nunca da la respuesta final de los ejercicios de la foto. Si la
+        guía revela una respuesta (o viene incompleta) se reintenta una vez con
+        una instrucción más estricta; si vuelve a fallar responde 502.
+
+        Si la foto no es de Matemáticas o Razonamiento lógico de 1° a 6° de
+        primaria, responde **200** con `tarea.fueraDeAlcance: true` y un
+        `mensaje` amable: no se guarda y no gasta cupo.
+
+        Tope anti-abuso: solo MAX_FUERA_DE_ALCANCE_DIARIO (5 por defecto)
+        fotos fuera de alcance al día no gastan cupo. A partir de la
+        siguiente, responde 429 `LIMITE_FUERA_DE_ALCANCE` y el intento sí
+        cuenta como un análisis del día.
       security:
         - bearerAuth: []
       requestBody:
@@ -218,43 +142,56 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [imagen, nombreHijo]
+              additionalProperties: false
+              required: [imagen]
               properties:
                 imagen:
                   type: string
                   format: binary
-                nombreHijo:
+                  description: Foto JPG, PNG o WEBP (máximo MAX_IMAGE_MB).
+                gradoEscolar:
                   type: string
-                  example: Mateo
-                materiaSugerida:
-                  type: string
-                  example: Matemáticas
+                  enum: ['1', '2', '3', '4', '5', '6']
+                  description: Grado de primaria de la tarea (opcional).
       responses:
-        '201':
-          description: Análisis completado
+        '200':
+          description: Foto fuera de alcance (no se guarda ni gasta cupo)
           content:
             application/json:
               schema:
-                type: object
-                required: [tarea, suscripcion]
-                properties:
-                  tarea:
-                    $ref: '#/components/schemas/Tarea'
-                  suscripcion:
-                    $ref: '#/components/schemas/Suscripcion'
+                $ref: '#/components/schemas/AnalisisResponse'
+              example:
+                tarea:
+                  id: null
+                  fueraDeAlcance: true
+                  mensaje: Esta foto parece ser de Español. Por ahora EduGuía solo ayuda con tareas de Matemáticas y Razonamiento lógico de 1° a 6° de primaria.
+                  materia: Español
+                  tema: ''
+                  ejercicios: []
+        '201':
+          description: Guía generada y guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalisisResponse'
         '401':
           $ref: '#/components/responses/NoAutorizado'
-        '404':
-          $ref: '#/components/responses/NoEncontrado'
-        '409':
-          $ref: '#/components/responses/Conflicto'
+        '413':
+          $ref: '#/components/responses/ImagenDemasiadoGrande'
+        '415':
+          $ref: '#/components/responses/FormatoNoSoportado'
         '422':
           $ref: '#/components/responses/Validacion'
         '429':
-          $ref: '#/components/responses/DemasiadasSolicitudes'
+          $ref: '#/components/responses/LimiteDiario'
+        '502':
+          $ref: '#/components/responses/ErrorIA'
+        '504':
+          $ref: '#/components/responses/TimeoutIA'
+  /tareas:
     get:
       tags: [Tareas]
-      summary: Lista el historial de tareas
+      summary: Historial de guías (solo Premium)
       security:
         - bearerAuth: []
       parameters:
@@ -273,7 +210,7 @@ paths:
             default: 0
       responses:
         '200':
-          description: Historial
+          description: Historial, de la guía más reciente a la más antigua
           content:
             application/json:
               schema:
@@ -286,10 +223,27 @@ paths:
                       $ref: '#/components/schemas/Tarea'
         '401':
           $ref: '#/components/responses/NoAutorizado'
+        '403':
+          $ref: '#/components/responses/PremiumRequerido'
+    delete:
+      tags: [Tareas]
+      summary: Borra todo el historial de guías del papá
+      description: Siempre permitido al dueño, tenga o no Premium.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Guías borradas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Eliminadas'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
   /tareas/{tareaId}:
     get:
       tags: [Tareas]
-      summary: Obtiene una tarea del historial
+      summary: Obtiene una guía del historial (solo Premium)
       security:
         - bearerAuth: []
       parameters:
@@ -300,7 +254,7 @@ paths:
             type: string
       responses:
         '200':
-          description: Tarea encontrada
+          description: Guía encontrada
           content:
             application/json:
               schema:
@@ -309,12 +263,40 @@ paths:
                 properties:
                   tarea:
                     $ref: '#/components/schemas/Tarea'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
+        '403':
+          $ref: '#/components/responses/PremiumRequerido'
+        '404':
+          $ref: '#/components/responses/NoEncontrado'
+    delete:
+      tags: [Tareas]
+      summary: Borra una guía del historial
+      description: Solo el dueño puede borrarla; si no es suya responde 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tareaId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Guía borrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Eliminadas'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
         '404':
           $ref: '#/components/responses/NoEncontrado'
   /resumen:
     get:
       tags: [Resumen]
-      summary: Obtiene el resumen de uso del padre
+      summary: Plan y cupo de análisis de hoy
+      description: Fuente de verdad del contador que muestra la app.
       security:
         - bearerAuth: []
       responses:
@@ -328,10 +310,12 @@ paths:
                 properties:
                   resumen:
                     $ref: '#/components/schemas/ResumenUso'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
   /suscripcion:
     get:
       tags: [Suscripción]
-      summary: Obtiene el plan y consumo actual
+      summary: Obtiene el plan y el cupo de hoy
       security:
         - bearerAuth: []
       responses:
@@ -345,6 +329,8 @@ paths:
                 properties:
                   suscripcion:
                     $ref: '#/components/schemas/Suscripcion'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
   /suscripcion/validar:
     post:
       tags: [Suscripción]
@@ -364,6 +350,8 @@ paths:
                     $ref: '#/components/schemas/Suscripcion'
                   validado:
                     type: boolean
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
         '503':
           $ref: '#/components/responses/ServicioNoDisponible'
   /suscripcion/cancelar:
@@ -383,6 +371,8 @@ paths:
                 properties:
                   suscripcion:
                     $ref: '#/components/schemas/Suscripcion'
+        '401':
+          $ref: '#/components/responses/NoAutorizado'
   /webhooks/revenuecat:
     post:
       tags: [Webhooks]
@@ -436,37 +426,81 @@ components:
       name: x-webhook-secret
   responses:
     NoAutorizado:
-      description: Credenciales ausentes o inválidas
+      description: 'Sesión ausente, inválida o expirada (code: NO_AUTORIZADO)'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     NoEncontrado:
-      description: Recurso no encontrado
+      description: 'Recurso no encontrado (code: NO_ENCONTRADO)'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     Conflicto:
-      description: Regla de negocio incumplida
+      description: 'El correo ya está registrado (code: CORREO_DUPLICADO)'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     Validacion:
-      description: Datos inválidos
+      description: 'Datos inválidos (code: DATOS_INVALIDOS o IMAGEN_REQUERIDA)'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ImagenDemasiadoGrande:
+      description: 'La foto excede el tamaño máximo (code: IMAGEN_DEMASIADO_GRANDE)'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    FormatoNoSoportado:
+      description: 'Formato de imagen no soportado (code: FORMATO_IMAGEN_INVALIDO)'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     DemasiadasSolicitudes:
-      description: Límite de peticiones excedido
+      description: 'Límite anti-abuso por IP (code: DEMASIADAS_SOLICITUDES, DEMASIADOS_INTENTOS o DEMASIADOS_ANALISIS)'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    LimiteDiario:
+      description: |
+        Se agotaron los análisis de hoy (code: LIMITE_DIARIO), se pasó el
+        tope diario de fotos fuera de alcance (code: LIMITE_FUERA_DE_ALCANCE),
+        o el límite anti-abuso por IP (code: DEMASIADOS_ANALISIS).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/ErrorLimiteDiario'
+              - $ref: '#/components/schemas/ErrorLimiteFueraDeAlcance'
+    PremiumRequerido:
+      description: 'Función exclusiva de Premium (code: PREMIUM_REQUERIDO)'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ErrorIA:
+      description: |
+        La IA no respondió o su respuesta no se pudo usar (code:
+        IA_NO_DISPONIBLE, RESPUESTA_IA_INVALIDA o RESPUESTA_IA_NO_PERMITIDA).
+        El análisis no se cobra.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TimeoutIA:
+      description: 'La IA tardó demasiado (code: IA_TIMEOUT). El análisis no se cobra.'
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
     ServicioNoDisponible:
-      description: Integración externa no configurada
+      description: 'Integración externa no configurada o caída (code: REVENUECAT_*)'
       content:
         application/json:
           schema:
@@ -478,15 +512,81 @@ components:
       properties:
         error:
           type: object
-          required: [code, message]
+          required: [code, message, details]
           properties:
             code:
               type: string
-              example: VALIDACION
+              example: DATOS_INVALIDOS
+            message:
+              type: string
+              example: La contraseña debe tener al menos 8 caracteres.
+            details:
+              nullable: true
+              description: Información adicional (por ejemplo, lista de campos inválidos).
+    ErrorLimiteDiario:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              example: LIMITE_DIARIO
+            message:
+              type: string
+              example: Ya usaste tus 2 análisis gratis de hoy. Vuelve mañana o pásate a Premium para tener 10 al día y sin anuncios.
+            details:
+              type: object
+              required: [usadosHoy, limite, reiniciaEn]
+              properties:
+                usadosHoy:
+                  type: integer
+                  example: 2
+                limite:
+                  type: integer
+                  example: 2
+                reiniciaEn:
+                  type: string
+                  format: date-time
+                  description: Próxima medianoche de America/Mexico_City (UTC).
+    ErrorLimiteFueraDeAlcance:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              example: LIMITE_FUERA_DE_ALCANCE
             message:
               type: string
             details:
-              nullable: true
+              type: object
+              required: [fueraDeAlcanceHoy, limite, reiniciaEn, contadoComoAnalisis]
+              properties:
+                fueraDeAlcanceHoy:
+                  type: integer
+                  example: 5
+                limite:
+                  type: integer
+                  example: 5
+                reiniciaEn:
+                  type: string
+                  format: date-time
+                contadoComoAnalisis:
+                  type: boolean
+                  example: true
+    Eliminadas:
+      type: object
+      required: [eliminadas]
+      properties:
+        eliminadas:
+          type: integer
+          minimum: 0
     RegistroRequest:
       type: object
       additionalProperties: false
@@ -503,11 +603,6 @@ components:
           type: string
           minLength: 8
           maxLength: 128
-        hijos:
-          type: array
-          maxItems: 10
-          items:
-            $ref: '#/components/schemas/HijoInput'
     LoginRequest:
       type: object
       additionalProperties: false
@@ -528,7 +623,7 @@ components:
           $ref: '#/components/schemas/Padre'
     Padre:
       type: object
-      required: [id, nombre, correo, hijos, planActual]
+      required: [id, nombre, correo, planActual]
       properties:
         id:
           type: string
@@ -537,154 +632,168 @@ components:
         correo:
           type: string
           format: email
-        hijos:
-          type: array
-          items:
-            $ref: '#/components/schemas/Hijo'
         planActual:
-          type: string
-          enum: [GRATUITO, PREMIUM]
+          $ref: '#/components/schemas/Plan'
         fechaRegistro:
           type: string
           format: date-time
-    Hijo:
+          nullable: true
+    Plan:
+      type: string
+      enum: [GRATUITO, PREMIUM]
+      description: Plan vigente hoy (un Premium vencido cuenta como GRATUITO).
+    Cuota:
       type: object
-      required: [nombre, edad, gradoEscolar]
+      required: [usadosHoy, limiteDiario, restantes, reiniciaEn]
       properties:
-        id:
-          type: string
-        nombre:
-          type: string
-        edad:
+        usadosHoy:
           type: integer
-          minimum: 3
-          maximum: 18
-        gradoEscolar:
+          minimum: 0
+        limiteDiario:
+          type: integer
+          enum: [2, 10]
+        restantes:
+          type: integer
+          minimum: 0
+        reiniciaEn:
           type: string
-    HijoInput:
+          format: date-time
+    AnalisisResponse:
       type: object
-      additionalProperties: false
-      required: [nombre, edad, gradoEscolar]
+      required: [tarea, suscripcion]
       properties:
-        nombre:
-          type: string
-          minLength: 2
-          maxLength: 80
-        edad:
-          type: integer
-          minimum: 3
-          maximum: 18
-        gradoEscolar:
-          type: string
-          minLength: 1
-          maxLength: 80
+        tarea:
+          $ref: '#/components/schemas/Tarea'
+        suscripcion:
+          $ref: '#/components/schemas/Suscripcion'
     Tarea:
       type: object
-      required:
-        - id
-        - padreId
-        - imagenUrl
-        - nombreHijo
-        - estado
-        - preguntasGuia
-        - fechaCreacion
+      description: |
+        Guía pedagógica. No contiene la foto ni datos del niño. Si
+        `fueraDeAlcance` es true, `id` es null, la guía no se guardó y solo
+        se debe mostrar `mensaje`.
+      required: [id, estado, fechaCreacion, gradoEscolar, fueraDeAlcance, mensaje, materia, tema, gradoEstimado, paraElPapa, ejemploParecido, ejercicios, paraElNino]
       properties:
         id:
           type: string
-        padreId:
-          type: string
-        imagenUrl:
-          type: string
-          example: 'memoria://no-retenida'
-          description: Marca de privacidad; no existe una imagen almacenada.
-        nombreHijo:
-          type: string
+          nullable: true
         estado:
           type: string
-          enum: [PENDIENTE, ANALIZANDO, COMPLETADA, ERROR]
-        materia:
-          type: string
-        temaDetectado:
-          type: string
-        metodoSEP:
-          type: string
-        preguntasGuia:
-          type: array
-          items:
-            type: string
+          enum: [COMPLETADA, ERROR]
         fechaCreacion:
           type: string
           format: date-time
-        mensajeError:
+        gradoEscolar:
           type: string
           nullable: true
-    Suscripcion:
-      type: object
-      required:
-        - id
-        - padreId
-        - tipoPlan
-        - estado
-        - consultasUsadas
-        - limiteConsultas
-        - esPremium
-      properties:
-        id:
-          type: string
-        padreId:
-          type: string
-        tipoPlan:
-          type: string
-          enum: [GRATUITO, PREMIUM]
-        estado:
-          type: string
-          enum: [ACTIVA, CANCELADA, EXPIRADA]
-        consultasUsadas:
-          type: integer
-          minimum: 0
-        limiteConsultas:
-          type: integer
-          description: 'Siempre -1: los escaneos son ilimitados.'
-          example: -1
-        consultasRestantes:
-          type: integer
-          nullable: true
-        esPremium:
+          enum: ['1', '2', '3', '4', '5', '6', null]
+          description: Grado que eligió el papá (opcional).
+        fueraDeAlcance:
           type: boolean
-        fechaInicio:
+        mensaje:
           type: string
-          format: date-time
-        fechaRenovacion:
+          description: Presentación de la guía o aviso amable si está fuera de alcance.
+        materia:
           type: string
-          format: date-time
-          nullable: true
+          example: Matemáticas
+          description: '"Matemáticas", "Razonamiento lógico" u otra materia detectada.'
+        tema:
+          type: string
+          example: Sumas con transformación (llevar)
+        gradoEstimado:
+          type: string
+          example: 2° de primaria
+        paraElPapa:
+          type: object
+          required: [queEstaAprendiendo, comoLoEnsenaLaEscuela, erroresComunes]
+          properties:
+            queEstaAprendiendo:
+              type: string
+            comoLoEnsenaLaEscuela:
+              type: string
+            erroresComunes:
+              type: array
+              items:
+                type: string
+        ejemploParecido:
+          type: object
+          description: Ejercicio parecido, con OTROS números, resuelto paso a paso.
+          required: [planteamiento, pasos]
+          properties:
+            planteamiento:
+              type: string
+            pasos:
+              type: array
+              items:
+                type: string
+        ejercicios:
+          type: array
+          maxItems: 5
+          description: Ejercicios de la foto. Nunca incluyen su respuesta.
+          items:
+            type: object
+            required: [queSePide, pistas, preguntasGuia]
+            properties:
+              queSePide:
+                type: string
+              pistas:
+                type: array
+                items:
+                  type: string
+              preguntasGuia:
+                type: array
+                minItems: 3
+                maxItems: 3
+                items:
+                  type: string
+        paraElNino:
+          type: string
+          description: Mensaje breve y motivador dirigido al niño.
+    Suscripcion:
+      allOf:
+        - $ref: '#/components/schemas/Cuota'
+        - type: object
+          required: [id, padreId, tipoPlan, estado, esPremium]
+          properties:
+            id:
+              type: string
+            padreId:
+              type: string
+            tipoPlan:
+              $ref: '#/components/schemas/Plan'
+            estado:
+              type: string
+              enum: [ACTIVA, CANCELADA, EXPIRADA]
+            esPremium:
+              type: boolean
+            fechaInicio:
+              type: string
+              format: date-time
+              nullable: true
+            fechaRenovacion:
+              type: string
+              format: date-time
+              nullable: true
     ResumenUso:
-      type: object
-      required:
-        - nombrePadre
-        - plan
-        - consultasUsadas
-        - totalTareas
-        - tareasCompletadas
-        - cantidadHijos
-      properties:
-        nombrePadre:
-          type: string
-        plan:
-          type: string
-          enum: [GRATUITO, PREMIUM]
-        consultasUsadas:
-          type: integer
-          minimum: 0
-        consultasRestantes:
-          type: integer
-          nullable: true
-        totalTareas:
-          type: integer
-          minimum: 0
-        tareasCompletadas:
-          type: integer
-          minimum: 0
-        cantidadHijos:
-          type: integer
-          minimum: 0
+      allOf:
+        - $ref: '#/components/schemas/Cuota'
+        - type: object
+          required: [nombrePadre, plan, esPremium, totalGuias]
+          properties:
+            nombrePadre:
+              type: string
+            plan:
+              $ref: '#/components/schemas/Plan'
+            esPremium:
+              type: boolean
+            totalGuias:
+              type: integer
+              minimum: 0
+              description: Guías guardadas en total (solo visibles para Premium).
+            fueraDeAlcanceHoy:
+              type: integer
+              minimum: 0
+            limiteFueraDeAlcance:
+              type: integer
+              minimum: 0
+              description: Fotos fuera de alcance por día que no gastan cupo.

@@ -43,6 +43,29 @@ abstract final class ApiConfig {
     return false;
   }
 
+  /// Solo con mocks: `MOCK_FUERA_DE_ALCANCE=true` hace que el mock simule
+  /// fotos fuera de alcance (la 2.ª de cada tres). Por defecto el mock
+  /// siempre devuelve una guía válida.
+  static bool get mockFueraDeAlcance {
+    const override = String.fromEnvironment('MOCK_FUERA_DE_ALCANCE');
+    if (override.isNotEmpty) return override.toLowerCase() == 'true';
+
+    return _env('MOCK_FUERA_DE_ALCANCE')?.toLowerCase() == 'true';
+  }
+
+  /// Tiempo máximo para el análisis de una foto. Debe ser mayor que el
+  /// presupuesto de la IA en el servidor (incluye reintentos).
+  static Duration get analysisTimeout {
+    const override = int.fromEnvironment(
+      'API_ANALYSIS_TIMEOUT_SECONDS',
+      defaultValue: 0,
+    );
+    if (override > 0) return const Duration(seconds: override);
+
+    final fromEnv = int.tryParse(_env('API_ANALYSIS_TIMEOUT_SECONDS') ?? '');
+    return Duration(seconds: fromEnv ?? 120);
+  }
+
   static Duration get timeout {
     const override = int.fromEnvironment(
       'API_TIMEOUT_SECONDS',
@@ -51,6 +74,6 @@ abstract final class ApiConfig {
     if (override > 0) return const Duration(seconds: override);
 
     final fromEnv = int.tryParse(_env('API_TIMEOUT_SECONDS') ?? '');
-    return Duration(seconds: fromEnv ?? 60);
+    return Duration(seconds: fromEnv ?? 30);
   }
 }

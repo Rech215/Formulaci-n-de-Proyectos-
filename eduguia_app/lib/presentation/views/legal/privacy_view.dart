@@ -61,15 +61,17 @@ class PrivacyView extends StatelessWidget {
                     texto:
                         'Usamos los datos para crear tu cuenta, analizar las '
                         'tareas, generar explicaciones y preguntas guía, '
-                        'guardar tu historial local cuando tienes Premium y '
+                        'guardar tu historial cuando tienes Premium y '
                         'gestionar la suscripción. No vendemos tus datos.',
                   ),
                   _Seccion(
                     titulo: '4. Imágenes de tareas',
                     texto:
                         'Las fotografías se envían al servicio de análisis para '
-                        'generar el resultado. El historial guarda únicamente el '
-                        'texto pedagógico y se almacena en este dispositivo.',
+                        'generar la guía, se procesan en memoria sin metadatos y '
+                        'nunca se guardan: también se borran de tu teléfono al '
+                        'terminar. Con Premium, tu historial guarda únicamente '
+                        'el texto pedagógico en tu cuenta.',
                   ),
                   _Seccion(
                     titulo: '5. Proveedores',

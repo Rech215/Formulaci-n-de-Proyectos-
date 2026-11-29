@@ -1,19 +1,22 @@
-import '../entities/hijo.dart';
 import '../entities/padre.dart';
 import '../entities/resumen_uso.dart';
 import '../entities/suscripcion.dart';
 import '../entities/tarea.dart';
 
-/// Contrato base de acceso a datos de EduGuía.
+/// Contrato de acceso a datos de EduGuía.
 ///
-/// Las implementaciones concretas son [MockEduGuiaRepository] (datos en
-/// memoria) y [ApiEduGuiaRepository] (backend Node.js).
+/// Implementaciones: [ApiEduGuiaRepository] (backend Node.js) y
+/// [MockEduGuiaRepository] (en memoria, solo con `USE_MOCKS=true`).
+///
+/// Errores esperados (como [ServerException] con `code`):
+/// - `LIMITE_DIARIO` (429) al analizar sin cupo.
+/// - `PREMIUM_REQUERIDO` (403) al pedir el historial con plan gratuito.
+/// - `NO_AUTORIZADO` (401) si la sesión expiró.
 abstract class BaseEduGuiaRepository {
   Future<Padre> registrarPadre({
     required String nombre,
     required String correo,
     required String password,
-    List<Hijo> hijos = const <Hijo>[],
   });
 
   Future<Padre> iniciarSesion({
@@ -21,41 +24,30 @@ abstract class BaseEduGuiaRepository {
     required String password,
   });
 
+  /// Devuelve el padre si hay una sesión guardada y vigente.
   Future<Padre?> restaurarSesion();
 
   Future<void> cerrarSesion();
 
   Future<Padre> obtenerPadre(String padreId);
 
-  Future<Padre> agregarHijo(String padreId, Hijo hijo);
-
-  Future<Padre> eliminarHijo(String padreId, String nombreHijo);
-
+  /// Analiza la foto de la tarea. [gradoEscolar] es "1" a "6" u opcional.
   Future<Tarea> analizarTarea({
     required String padreId,
     required String imagenPath,
-    required String nombreHijo,
-    String materiaSugerida = '',
+    String? gradoEscolar,
   });
 
-  Future<Tarea> crearTarea({
-    required String padreId,
-    required String imagenUrl,
-    required String nombreHijo,
-  });
-
-  Future<Tarea> iniciarAnalisisTarea(String tareaId);
-
-  Future<Tarea> completarAnalisisTarea(
-    String tareaId,
-    ResultadoAnalisis resultado,
-  );
-
-  Future<Tarea> marcarErrorTarea(String tareaId, String mensaje);
-
+  /// Historial de guías (solo Premium).
   Future<List<Tarea>> obtenerTareasPorPadre(String padreId);
 
   Future<Tarea> obtenerTarea(String tareaId);
+
+  /// Borra una guía del historial (solo su dueño). Devuelve cuántas borró.
+  Future<int> eliminarTarea(String tareaId);
+
+  /// Borra todo el historial del papá. Devuelve cuántas guías borró.
+  Future<int> eliminarHistorial(String padreId);
 
   Future<Suscripcion> obtenerSuscripcion(String padreId);
 
@@ -64,8 +56,6 @@ abstract class BaseEduGuiaRepository {
   Future<Suscripcion> actualizarPlan(String padreId, TipoPlan nuevoPlan);
 
   Future<Suscripcion> cancelarSuscripcion(String padreId);
-
-  Future<bool> puedeConsultar(String padreId);
 
   Future<ResumenUso> obtenerResumenUso(String padreId);
 }

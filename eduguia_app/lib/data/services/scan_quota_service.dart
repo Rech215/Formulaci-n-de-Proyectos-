@@ -2,10 +2,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/repositories/scan_quota_repository.dart';
 
-/// Cuota diaria de escaneos almacenada en `shared_preferences`.
+/// Caché del contador diario de análisis en `shared_preferences`.
 ///
-/// El contador se asocia a cada padre y se reinicia automáticamente cuando
-/// cambia la fecha local, sin necesidad de conexión ni de un proceso externo.
+/// El servidor decide el límite; aquí solo se recuerda el último valor
+/// conocido y se reinicia cuando cambia la fecha local.
 class ScanQuotaService implements ScanQuotaRepository {
   ScanQuotaService({DateTime Function()? ahora})
       : _ahora = ahora ?? DateTime.now;
@@ -44,6 +44,12 @@ class ScanQuotaService implements ScanQuotaRepository {
     final total = usados + 1;
     await _guardar(prefs, padreId, total);
     return total;
+  }
+
+  @override
+  Future<void> guardarUsadosHoy(String padreId, int usados) async {
+    final prefs = await SharedPreferences.getInstance();
+    await _guardar(prefs, padreId, usados < 0 ? 0 : usados);
   }
 
   @override

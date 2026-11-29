@@ -1,4 +1,5 @@
 import 'dart:async' as async;
+import 'dart:io' as io;
 
 import 'package:http/http.dart' as http;
 
@@ -20,6 +21,7 @@ class HttpExceptionHandler {
 
   Future<T> ejecutar<T>(
     Future<T> Function() accion, {
+    Duration? timeout,
     String? timeoutMessage,
     String? networkMessage,
   }) async {
@@ -27,7 +29,7 @@ class HttpExceptionHandler {
     final mensajeRed = networkMessage ?? this.networkMessage;
 
     try {
-      return await accion().timeout(timeout);
+      return await accion().timeout(timeout ?? this.timeout);
     } on async.TimeoutException {
       throw TimeoutException(
         mensajeTimeout ??
@@ -40,12 +42,25 @@ class HttpExceptionHandler {
             'No pudimos conectar con el servidor de EduGuía. '
                 'Revisa tu internet e intenta de nuevo.',
       );
-    } catch (error) {
-      if (error is DomainException) rethrow;
+    } on io.SocketException {
       throw NetworkException(
         mensajeRed ??
             'No pudimos conectar con el servidor de EduGuía. '
                 'Revisa tu internet e intenta de nuevo.',
+      );
+    } on io.HandshakeException {
+      throw const NetworkException(
+        'No pudimos establecer una conexión segura con EduGuía. '
+        'Revisa tu red e intenta de nuevo.',
+      );
+    } on DomainException {
+      rethrow;
+    } catch (_) {
+      // Un error inesperado (por ejemplo, datos con formato inválido) no es
+      // un problema de conexión: no se le dice al papá que revise su internet.
+      throw const ServerException(
+        'Algo salió mal al leer la respuesta. Intenta de nuevo.',
+        code: 'RESPUESTA_INVALIDA',
       );
     }
   }

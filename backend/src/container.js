@@ -7,40 +7,50 @@ import {
   construirSystemPrompt,
 } from './infrastructure/ai/prompts/asesorPedagogico.prompt.js';
 import { parsearResultadoIA } from './infrastructure/ai/resultadoAnalisis.validator.js';
-import { crearConsultaRepository } from './infrastructure/persistence/repositories/consulta.repository.js';
-import { crearHijoRepository } from './infrastructure/persistence/repositories/hijo.repository.js';
-import { crearPadreRepository } from './infrastructure/persistence/repositories/padre.repository.js';
-import { crearSuscripcionRepository } from './infrastructure/persistence/repositories/suscripcion.repository.js';
-import { crearUsoRepository } from './infrastructure/persistence/repositories/uso.repository.js';
+import { crearRepositoriosMongo } from './infrastructure/persistence/repositories/index.js';
 import { sanearImagen } from './infrastructure/privacy/imagen.privacy.js';
 import { crearRevenueCatClient } from './infrastructure/revenuecat/revenuecat.client.js';
 
-export function crearContenedor({ env, logger }) {
-  const padreRepository = crearPadreRepository();
-  const hijoRepository = crearHijoRepository();
-  const suscripcionRepository = crearSuscripcionRepository();
-  const usoRepository = crearUsoRepository();
-  const consultaRepository = crearConsultaRepository();
+/**
+ * Composición de dependencias.
+ *
+ * `repositorios`, `proveedorIA`, `reloj` y `costoBcrypt` se pueden inyectar
+ * (por ejemplo, repositorios en memoria y una IA falsa en las pruebas).
+ */
+export function crearContenedor({
+  env,
+  logger,
+  repositorios = crearRepositoriosMongo(),
+  proveedorIA = crearProveedorGemini({
+    apiKey: env.GEMINI_API_KEY,
+    model: env.GEMINI_MODEL,
+    timeoutMs: env.AI_TIMEOUT_MS,
+    logger,
+  }),
+  reloj,
+  costoBcrypt,
+}) {
+  const {
+    padreRepository,
+    suscripcionRepository,
+    usoRepository,
+    consultaRepository,
+  } = repositorios;
 
   const authService = crearAuthService({
     padreRepository,
-    hijoRepository,
     suscripcionRepository,
     jwtSecret: env.JWT_SECRET,
     jwtExpiresIn: env.JWT_EXPIRES_IN,
+    costoBcrypt,
   });
 
   const suscripcionService = crearSuscripcionService({
     padreRepository,
     suscripcionRepository,
     usoRepository,
-  });
-
-  const proveedorIA = crearProveedorGemini({
-    apiKey: env.GEMINI_API_KEY,
-    model: env.GEMINI_MODEL,
-    timeoutMs: env.AI_TIMEOUT_MS,
-    logger,
+    reloj,
+    limiteFueraDeAlcance: env.MAX_FUERA_DE_ALCANCE_DIARIO,
   });
 
   const tareaService = crearTareaService({
@@ -51,6 +61,7 @@ export function crearContenedor({ env, logger }) {
     construirPromptUsuario,
     parsearResultadoIA,
     sanearImagen,
+    logger,
   });
 
   const revenueCatClient = crearRevenueCatClient({
@@ -59,11 +70,7 @@ export function crearContenedor({ env, logger }) {
   });
 
   return {
-    padreRepository,
-    hijoRepository,
-    suscripcionRepository,
-    usoRepository,
-    consultaRepository,
+    ...repositorios,
     authService,
     suscripcionService,
     tareaService,

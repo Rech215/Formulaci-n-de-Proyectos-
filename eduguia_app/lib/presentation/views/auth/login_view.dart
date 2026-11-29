@@ -38,9 +38,10 @@ class _LoginViewState extends State<LoginView> {
     if (success) {
       context.go('/home');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error al iniciar sesión')),
-      );
+      final mensaje = context.read<SessionProvider>().error ?? 'Error al iniciar sesión.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(mensaje)));
     }
   }
 
@@ -148,8 +149,8 @@ class _LoginViewState extends State<LoginView> {
                               ),
                             ),
                             validator: (valor) {
-                              if ((valor ?? '').length < 6) {
-                                return 'Usa al menos 6 caracteres.';
+                              if ((valor ?? '').length < 8) {
+                                return 'Usa al menos 8 caracteres.';
                               }
                               return null;
                             },

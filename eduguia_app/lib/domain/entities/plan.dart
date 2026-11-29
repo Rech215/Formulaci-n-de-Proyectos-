@@ -76,7 +76,7 @@ class Plan {
 
   String get limiteTexto => esIlimitado
       ? 'Consultas ilimitadas'
-      : '$limiteConsultas consultas al mes';
+      : '$limiteConsultas análisis al día';
 
   static Plan gratuito() {
     return Plan(
@@ -84,7 +84,7 @@ class Plan {
       nombre: 'Gratis',
       descripcion: 'Dos escaneos al día sin costo y con anuncios.',
       precioMensual: 0,
-      limiteConsultas: null,
+      limiteConsultas: 2,
       beneficios: const <String>[
         '2 escaneos al día',
         'Explicación del método escolar (SEP)',
@@ -101,7 +101,7 @@ class Plan {
       descripcion:
           'Diez escaneos diarios sin anuncios para acompañar a tu hijo.',
       precioMensual: 69,
-      limiteConsultas: null,
+      limiteConsultas: 10,
       beneficios: const <String>[
         '10 escaneos al día',
         'Sin anuncios',

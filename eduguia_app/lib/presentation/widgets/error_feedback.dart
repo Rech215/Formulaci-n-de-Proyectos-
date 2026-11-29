@@ -1,27 +1,31 @@
 import 'package:flutter/material.dart';
 
 import '../../core/errors/domain_exception.dart';
-import '../../core/errors/network_exceptions.dart';
-import '../../core/theme/app_colors.dart';
+import 'error_info.dart';
 
 /// Presenta mensajes de error amigables sin cerrar la pantalla actual.
 abstract final class ErrorFeedback {
-  static void show(BuildContext context, DomainException? error) {
+  static void show(
+    BuildContext context,
+    DomainException? error, {
+    bool esPremium = false,
+  }) {
     if (error == null) return;
+    final info = infoDeError(error, esPremium: esPremium);
 
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: _color(error),
+        backgroundColor: info.color,
         content: Row(
           children: <Widget>[
-            Icon(_icon(error), color: Colors.white, size: 20),
+            Icon(info.icono, color: Colors.white, size: 20),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                '${_titulo(error)}: ${error.message}',
+                '${info.titulo}: ${info.mensaje}',
                 style: const TextStyle(color: Colors.white),
               ),
             ),
@@ -38,13 +42,14 @@ abstract final class ErrorFeedback {
 
   static Future<void> showAlert(BuildContext context, DomainException? error) {
     if (error == null) return Future<void>.value();
+    final info = infoDeError(error);
 
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: Icon(_icon(error), color: _color(error), size: 36),
-        title: Text(_titulo(error)),
-        content: Text(error.message),
+        icon: Icon(info.icono, color: info.color, size: 36),
+        title: Text(info.titulo),
+        content: Text(info.mensaje),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
@@ -53,26 +58,5 @@ abstract final class ErrorFeedback {
         ],
       ),
     );
-  }
-
-  static String _titulo(DomainException error) {
-    if (error is NetworkException) return 'Sin conexión';
-    if (error is TimeoutException) return 'La IA tardó demasiado';
-    if (error is ServerException) return 'Error del servidor';
-    return 'Algo salió mal';
-  }
-
-  static IconData _icon(DomainException error) {
-    if (error is NetworkException) return Icons.wifi_off_rounded;
-    if (error is TimeoutException) return Icons.hourglass_bottom_rounded;
-    if (error is ServerException) return Icons.cloud_off_rounded;
-    return Icons.error_outline_rounded;
-  }
-
-  static Color _color(DomainException error) {
-    if (error is NetworkException) return AppColors.orange600;
-    if (error is TimeoutException) return AppColors.yellow600;
-    if (error is ServerException) return AppColors.red600;
-    return AppColors.slate700;
   }
 }

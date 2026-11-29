@@ -64,6 +64,7 @@ class ApiClient {
       mensaje,
       code: detalle?['code']?.toString() ?? 'ERROR_API',
       statusCode: response.statusCode,
+      details: detalle?['details'],
     );
   }
 
@@ -101,6 +102,7 @@ class ApiClient {
     required String filePath,
     String fileField = 'imagen',
     String? mimeType,
+    Duration? timeout,
   }) {
     return _handler.ejecutar(
       () async {
@@ -119,8 +121,10 @@ class ApiClient {
         final respuesta = await http.Response.fromStream(streamed);
         return _decodificar(respuesta);
       },
+      timeout: timeout,
       timeoutMessage:
-          'El análisis tardó demasiado. Intenta con una foto más ligera.',
+          'El análisis tardó demasiado. Intenta de nuevo con una foto más '
+          'ligera o con mejor señal.',
       networkMessage: 'No pudimos enviar la foto al servidor de EduGuía. '
           'Revisa tu internet e intenta de nuevo.',
     );

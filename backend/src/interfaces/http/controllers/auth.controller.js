@@ -1,38 +1,27 @@
 import { serializarPadre } from '../../../application/serializers.js';
 
-export function crearAuthController({ authService, hijoRepository }) {
+export function crearAuthController({ authService, suscripcionService }) {
+  async function responderConSesion(res, status, { token, padre }) {
+    const plan = await suscripcionService.planDe(padre._id);
+    return res.status(status).json({ token, padre: serializarPadre(padre, plan) });
+  }
+
   return {
     async registrar(req, res) {
-      const { nombre, correo, password, hijos } = req.body;
-      const { token, padre, hijos: hijosCreados } = await authService.registrar({
-        nombre,
-        correo,
-        password,
-        hijos,
-      });
-
-      return res.status(201).json({
-        token,
-        padre: serializarPadre(padre, hijosCreados),
-      });
+      const { nombre, correo, password } = req.body;
+      const sesion = await authService.registrar({ nombre, correo, password });
+      return responderConSesion(res, 201, sesion);
     },
 
     async iniciarSesion(req, res) {
       const { correo, password } = req.body;
-      const { token, padre, hijos } = await authService.iniciarSesion({
-        correo,
-        password,
-      });
-
-      return res.json({
-        token,
-        padre: serializarPadre(padre, hijos),
-      });
+      const sesion = await authService.iniciarSesion({ correo, password });
+      return responderConSesion(res, 200, sesion);
     },
 
     async perfil(req, res) {
-      const hijos = await hijoRepository.listarPorPadre(req.padre._id);
-      return res.json({ padre: serializarPadre(req.padre, hijos) });
+      const plan = await suscripcionService.planDe(req.padre._id);
+      return res.json({ padre: serializarPadre(req.padre, plan) });
     },
   };
 }

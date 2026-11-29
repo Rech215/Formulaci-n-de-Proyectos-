@@ -41,21 +41,25 @@ class BrandLogo extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        RichText(
-          text: TextSpan(
-            style: TextStyle(
-              fontSize: compact ? 18 : 22,
-              fontWeight: FontWeight.w800,
-              color: textColor,
-              letterSpacing: -0.5,
-            ),
-            children: const <InlineSpan>[
-              TextSpan(text: 'Edu'),
-              TextSpan(
-                text: 'Guía',
-                style: TextStyle(color: AppColors.brand400),
+        Flexible(
+          child: RichText(
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            text: TextSpan(
+              style: TextStyle(
+                fontSize: compact ? 18 : 22,
+                fontWeight: FontWeight.w800,
+                color: textColor,
+                letterSpacing: -0.5,
               ),
-            ],
+              children: const <InlineSpan>[
+                TextSpan(text: 'Edu'),
+                TextSpan(
+                  text: 'Guía',
+                  style: TextStyle(color: AppColors.brand400),
+                ),
+              ],
+            ),
           ),
         ),
       ],

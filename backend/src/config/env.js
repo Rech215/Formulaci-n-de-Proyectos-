@@ -7,13 +7,21 @@ const envSchema = z.object({
     .default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   CORS_ORIGIN: z.string().default('*'),
+  // Detrás de un proxy o balanceador (HTTPS en producción) indica cuántos
+  // saltos son de confianza, por ejemplo "1". Vacío = sin proxy.
+  TRUST_PROXY: z.string().optional().default(''),
   MONGODB_URI: z.string().min(1, 'MONGODB_URI es obligatorio.'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres.'),
   JWT_EXPIRES_IN: z.string().default('30d'),
   GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY es obligatorio.'),
-  GEMINI_MODEL: z.string().default('gemini-2.0-flash'),
-  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  // gemini-2.0-flash se apagó el 1-jun-2026. Reemplazo recomendado por Google.
+  GEMINI_MODEL: z.string().default('gemini-3.6-flash'),
+  // Tiempo máximo por intento. La app espera hasta 120 s en total (incluye
+  // un reintento), así que este valor debe quedar por debajo de ~40 s.
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   MAX_IMAGE_MB: z.coerce.number().positive().default(10),
+  // Fotos fuera de alcance por día que no gastan cupo (anti-abuso).
+  MAX_FUERA_DE_ALCANCE_DIARIO: z.coerce.number().int().min(0).default(5),
   REVENUECAT_SECRET_KEY: z.string().optional().default(''),
   REVENUECAT_ENTITLEMENT_ID: z.string().default('premium'),
   REVENUECAT_WEBHOOK_SECRET: z.string().optional().default(''),
