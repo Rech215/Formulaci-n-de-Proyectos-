@@ -20,7 +20,7 @@ guarda.
 | Backend `npm run check` | ✅ 43 archivos sin errores de sintaxis |
 | Backend `npm audit` | ✅ 0 vulnerabilidades (antes: 2 altas) |
 | App `flutter analyze` | ✅ 0 errores, 0 advertencias (29 avisos informativos: deprecación de `package:flutter/material.dart` en Flutter ≥ 3.47; 26 ya existían) |
-| App `flutter test` | ✅ **50/50** (incluye un recorrido completo de la app con mocks) |
+| App `flutter test` | ✅ **62/62** (incluye un recorrido completo de la app con mocks y el reintento con la misma foto) |
 | Contrato | ✅ Las 12 rutas que llama la app existen en `backend/openapi.yaml` con el mismo método |
 
 Commits locales (del más antiguo al más reciente):
@@ -161,10 +161,19 @@ de línea).
    datos), aunque solo Premium puede verlas.
 3. **Reintento de la IA**: un solo reintento estricto por fuga **o** por JSON
    inválido (el mismo presupuesto para ambos casos).
-4. **Ante un error la foto se borra**, así que "intentar de nuevo" pide tomar la
-   foto otra vez (consecuencia de borrar la foto del teléfono al terminar).
-5. **Mock**: la 2.ª foto de cada tres se simula como fuera de alcance para que
-   el aviso se vea también con el plan gratuito.
+4. ~~Ante un error la foto se borra~~ → **Cambiado (revisión del equipo)**: la
+   foto se conserva en la caché solo mientras el papá está en el flujo de
+   análisis y el error se puede reintentar (sin conexión, IA, servidor), con
+   el botón "Reintentar con la misma foto". Se borra al salir bien, ante
+   errores que no se arreglan reintentando, al salir del flujo, al cerrar la
+   app y, si el sistema la mató, al volver a abrirla.
+5. ~~Mock con fuera de alcance cada tres fotos~~ → **Cambiado**: el mock
+   siempre devuelve una guía válida; el caso fuera de alcance solo con
+   `MOCK_FUERA_DE_ALCANCE=true` en `eduguia_app/.env`.
+
+El tope de fuera de alcance (punto 1) quedó **aprobado** tal como está.
+Documentos nuevos: `docs/CAPA_DE_DATOS.md` (para elegir la base de datos) y
+`docs/PRUEBA_EN_TELEFONO.md` (prueba en un Android físico).
 
 ## Pendiente para producción
 
