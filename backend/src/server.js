@@ -8,7 +8,7 @@ let servidor;
 let cerrando = false;
 
 async function iniciar() {
-  await conectarBaseDeDatos(env.MONGODB_URI, logger);
+  await conectarBaseDeDatos(env.DATABASE_URL || env.MONGODB_URI, logger);
 
   const contenedor = crearContenedor({ env, logger });
   const app = crearApp({

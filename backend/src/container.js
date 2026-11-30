@@ -1,12 +1,14 @@
 import { crearAuthService } from './application/services/auth.service.js';
 import { crearSuscripcionService } from './application/services/suscripcion.service.js';
 import { crearTareaService } from './application/services/tarea.service.js';
+import { obtenerPool, pool } from './config/database.js';
 import { crearProveedorGemini } from './infrastructure/ai/geminiVision.provider.js';
 import {
   construirPromptUsuario,
   construirSystemPrompt,
 } from './infrastructure/ai/prompts/asesorPedagogico.prompt.js';
 import { parsearResultadoIA } from './infrastructure/ai/resultadoAnalisis.validator.js';
+import { crearRepositoriosPostgres } from './infrastructure/persistence/postgres/index.js';
 import { crearRepositoriosMongo } from './infrastructure/persistence/repositories/index.js';
 import { sanearImagen } from './infrastructure/privacy/imagen.privacy.js';
 import { crearRevenueCatClient } from './infrastructure/revenuecat/revenuecat.client.js';
@@ -20,7 +22,9 @@ import { crearRevenueCatClient } from './infrastructure/revenuecat/revenuecat.cl
 export function crearContenedor({
   env,
   logger,
-  repositorios = crearRepositoriosMongo(),
+  repositorios = env?.DATABASE_URL
+    ? crearRepositoriosPostgres(pool ?? obtenerPool(env.DATABASE_URL))
+    : crearRepositoriosMongo(),
   proveedorIA = crearProveedorGemini({
     apiKey: env.GEMINI_API_KEY,
     model: env.GEMINI_MODEL,

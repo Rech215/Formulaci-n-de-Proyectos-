@@ -10,7 +10,8 @@ const envSchema = z.object({
   // Detrás de un proxy o balanceador (HTTPS en producción) indica cuántos
   // saltos son de confianza, por ejemplo "1". Vacío = sin proxy.
   TRUST_PROXY: z.string().optional().default(''),
-  MONGODB_URI: z.string().min(1, 'MONGODB_URI es obligatorio.'),
+  DATABASE_URL: z.string().optional().default(''),
+  MONGODB_URI: z.string().optional().default(''),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET debe tener al menos 32 caracteres.'),
   JWT_EXPIRES_IN: z.string().default('30d'),
   GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY es obligatorio.'),
@@ -25,7 +26,13 @@ const envSchema = z.object({
   REVENUECAT_SECRET_KEY: z.string().optional().default(''),
   REVENUECAT_ENTITLEMENT_ID: z.string().default('premium'),
   REVENUECAT_WEBHOOK_SECRET: z.string().optional().default(''),
-});
+}).refine(
+  (datos) => Boolean(datos.DATABASE_URL?.trim() || datos.MONGODB_URI?.trim()),
+  {
+    message: 'Debes configurar DATABASE_URL o MONGODB_URI.',
+    path: ['DATABASE_URL'],
+  },
+);
 
 const parsed = envSchema.safeParse(process.env);
 
